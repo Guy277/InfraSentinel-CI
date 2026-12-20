@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import json
+import sys
 import time
 from datetime import datetime
 from ipaddress import ip_address, AddressValueError
@@ -36,7 +37,10 @@ def _validate_ip(ip: str) -> bool:
 
 app = FastAPI(title="InfraSentinel-CI", version="1.0.0")
 
-BASE_DIR = Path(__file__).resolve().parent
+if getattr(sys, "frozen", False):  # executable PyInstaller
+    BASE_DIR = Path(sys._MEIPASS) / "dashboard"
+else:
+    BASE_DIR = Path(__file__).resolve().parent
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 

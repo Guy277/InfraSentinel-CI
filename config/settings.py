@@ -1,13 +1,20 @@
 import os
+import secrets
+import sys
 from pathlib import Path
+
+# Gestion PyInstaller (executable .exe) : les fichiers sont extraits dans _MEIPASS
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys._MEIPASS)
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
 
 # Load .env if available (optional for hackathon)
 try:
     from dotenv import load_dotenv
-    BASE_DIR = Path(__file__).resolve().parent.parent
     load_dotenv(BASE_DIR / ".env")
 except ImportError:
-    BASE_DIR = Path(__file__).resolve().parent.parent
+    pass
 
 # Database type: postgresql or sqlite
 DB_TYPE = os.getenv("DB_TYPE", "sqlite").lower()
@@ -30,6 +37,8 @@ else:
     DATABASE_URL = os.getenv("DATABASE_URL", f"postgresql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}")
 
 # Capture
+# live = capture reseau reelle (Npcap / root) ; demo = rejeu d'un scenario d'attaques
+CAPTURE_MODE = os.getenv("CAPTURE_MODE", "live").strip().lower()
 NETWORK_INTERFACE = os.getenv("NETWORK_INTERFACE", "").strip()
 CAPTURE_FILTER = os.getenv("CAPTURE_FILTER", "")
 PACKET_BATCH_SIZE = int(os.getenv("PACKET_BATCH_SIZE", 100))
@@ -62,11 +71,21 @@ ALERT_EMAIL = os.getenv("ALERT_EMAIL", "admin@example.com")
 SMTP_USE_TLS = os.getenv("SMTP_USE_TLS", "true").lower() == "true"
 
 # Dashboard
-DASHBOARD_HOST = os.getenv("DASHBOARD_HOST", "0.0.0.0")
+# 127.0.0.1 par defaut : le dashboard n'est accessible que depuis la machine.
+# Mettre 0.0.0.0 seulement si un acces reseau est voulu (idealement derriere HTTPS).
+DASHBOARD_HOST = os.getenv("DASHBOARD_HOST", "127.0.0.1")
 DASHBOARD_PORT = int(os.getenv("DASHBOARD_PORT", 8081))
-SECRET_KEY = os.getenv("SECRET_KEY", "change-this-to-a-secure-random-string")
+SECRET_KEY = os.getenv("SECRET_KEY", "")
+if SECRET_KEY in ("", "change-this-to-a-secure-random-string"):
+    SECRET_KEY = secrets.token_urlsafe(32)
 DASHBOARD_USER = os.getenv("DASHBOARD_USER", "admin")
-DASHBOARD_PASSWORD = os.getenv("DASHBOARD_PASSWORD", "admin")
+DASHBOARD_PASSWORD = os.getenv("DASHBOARD_PASSWORD", "")
+# Mot de passe absent ou trivial : on en genere un aleatoire a chaque demarrage.
+# Il est affiche une seule fois dans la console (jamais dans les fichiers de log).
+WEAK_PASSWORDS = {"", "admin", "password", "changeme", "123456", "infrasentinel"}
+DASHBOARD_PASSWORD_GENERATED = DASHBOARD_PASSWORD.strip().lower() in WEAK_PASSWORDS
+if DASHBOARD_PASSWORD_GENERATED:
+    DASHBOARD_PASSWORD = secrets.token_urlsafe(12)
 
 # Hybrid / Offline-first
 OFFLINE_FIRST = os.getenv("OFFLINE_FIRST", "true").lower() == "true"

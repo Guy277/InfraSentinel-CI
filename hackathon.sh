@@ -32,7 +32,7 @@ show_status() {
     fi
     echo "Interface: wlan0 (auto-detected)"
     echo "Dashboard: http://localhost:9090"
-    echo "Login: admin / admin"
+    echo "Login: admin / mot de passe dans .env (ou affiche au demarrage)"
     echo ""
     
     # Check if running
@@ -45,18 +45,19 @@ show_status() {
 }
 
 start_demo() {
-    echo -e "${YELLOW}Starting in DEMO mode (mock data)...${NC}"
+    echo -e "${YELLOW}Starting in DEMO mode (scenario d'attaques rejoue, sans capture)...${NC}"
     export DB_TYPE=sqlite
     export DB_SQLITE_PATH="$DB_FILE"
     export DASHBOARD_PORT=9090
     export DASHBOARD_USER=admin
-    export DASHBOARD_PASSWORD=admin
+    export CAPTURE_MODE=demo
     export LOG_LEVEL=INFO
-    
+
+    # Pas besoin de sudo : aucune capture reseau ni regle de pare-feu en demo
     if [ -f "$SCRIPT_DIR/venv/bin/python3" ]; then
-        sudo "$SCRIPT_DIR/venv/bin/python3" "$SCRIPT_DIR/main.py"
+        "$SCRIPT_DIR/venv/bin/python3" "$SCRIPT_DIR/main.py"
     else
-        sudo python3 "$SCRIPT_DIR/main.py"
+        python3 "$SCRIPT_DIR/main.py"
     fi
 }
 
@@ -66,7 +67,6 @@ start_full() {
     export DB_SQLITE_PATH="$DB_FILE"
     export DASHBOARD_PORT=9090
     export DASHBOARD_USER=admin
-    export DASHBOARD_PASSWORD=admin
     export LOG_LEVEL=INFO
     
     if [ -f "$SCRIPT_DIR/venv/bin/python3" ]; then
