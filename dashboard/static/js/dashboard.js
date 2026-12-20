@@ -123,7 +123,7 @@ class Dashboard {
         try {
             // Add timeout to fetch
             const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 60000); // 60s timeout (moins de false timeout)
+            const timeoutId = setTimeout(() => controller.abort(), 120000); // 120 s : un LLM local sur CPU peut etre lent
 
             const resp = await fetch('/api/chatbot/chat', {
                 method: 'POST',
@@ -133,6 +133,11 @@ class Dashboard {
             });
             clearTimeout(timeoutId);
 
+            if (!resp.ok) {
+                this.removeTypingIndicator();
+                this.addChatMessage(`Erreur du serveur (HTTP ${resp.status}). Voir la console de l'application.`, 'error');
+                return;
+            }
             const data = await resp.json();
 
             this.removeTypingIndicator();
@@ -153,7 +158,8 @@ class Dashboard {
                 resendBtn.addEventListener('click', () => this.resendMessage(message));
                 timeoutDiv.appendChild(resendBtn);
             } else {
-                this.addChatMessage('Erreur de connexion', 'error');
+                console.error('Chatbot error:', e);
+                this.addChatMessage(`Erreur de connexion : ${e.message}`, 'error');
             }
         }
     }
@@ -1105,6 +1111,36 @@ class Dashboard {
         }, 5000);
     }
 
+    async downloadFile(url, filename) {
+        try {
+            const resp = await fetch(url, { credentials: 'same-origin' });
+            if (!resp.ok) {
+                alert(`Export impossible (HTTP ${resp.status}).`);
+                return;
+            }
+            let blob;
+            if (url.includes('fmt=csv')) {
+                // L'API renvoie {"data": "<csv>"}
+                const data = await resp.json();
+                blob = new Blob([data.data || ''], { type: 'text/csv;charset=utf-8' });
+            } else if (url.includes('fmt=json')) {
+                blob = new Blob([JSON.stringify(await resp.json(), null, 2)], { type: 'application/json' });
+            } else {
+                blob = await resp.blob();
+            }
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = filename;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        } catch (e) {
+            console.error('Export error:', e);
+            alert('Export impossible : ' + e.message);
+        }
+    }
+
     async apiFetch(url, options = {}) {
         try {
             const resp = await fetch(url, options);
@@ -1126,11 +1162,13 @@ class Dashboard {
     }
 
     updateDemoBanner(stats) {
-        const banner = document.getElementById('demo-banner');
-        if (!banner) return;
-        banner.hidden = !stats.demo_mode;
-        const phase = document.getElementById('demo-phase');
-        if (phase && stats.sniffer) phase.textContent = stats.sniffer.demo_phase || '-';
+        // Badge discret : rappelle que les blocages sont simules
+        const badge = document.getElementById('demo-badge');
+        if (!badge) return;
+        badge.hidden = !stats.demo_mode;
+        if (stats.sniffer && stats.sniffer.demo_phase) {
+            badge.title = `Mode demonstration (phase : ${stats.sniffer.demo_phase}) : blocages simules, aucune regle de pare-feu`;
+        }
     }
 
     async fetchIncidents() {
@@ -1650,14 +1688,16 @@ class Dashboard {
             if (e.key === 'Enter') this.fetchIncidents();
         });
 
+        // Telechargement via fetch (memes identifiants que le dashboard) plutot
+        // qu'un nouvel onglet, qui pouvait etre refuse (401)
         document.getElementById('export-json-btn')?.addEventListener('click', () => {
-            window.open('/api/incidents/export?fmt=json', '_blank');
+            this.downloadFile('/api/incidents/export?fmt=json', 'incidents.json');
         });
         document.getElementById('export-csv-btn')?.addEventListener('click', () => {
-            window.open('/api/incidents/export?fmt=csv', '_blank');
+            this.downloadFile('/api/incidents/export?fmt=csv', 'incidents.csv');
         });
         document.getElementById('export-audit-btn')?.addEventListener('click', () => {
-            window.open('/api/rapport-audit?hours=24', '_blank');
+            this.downloadFile('/api/rapport-audit?hours=24', 'rapport_audit_infrasentinel.md');
         });
 
         document.getElementById('log-filter-btn')?.addEventListener('click', () => {

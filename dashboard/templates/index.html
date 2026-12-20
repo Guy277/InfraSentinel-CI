@@ -11,9 +11,6 @@
     <script src="/static/js/globe.gl.min.js"></script>
 </head>
 <body>
-    <div id="demo-banner" hidden style="background:#b45309;color:#fff;text-align:center;padding:6px 12px;font-weight:600;">
-        MODE DEMONSTRATION : scenario d'attaques rejoue, blocages simules (aucune regle de pare-feu). Phase : <span id="demo-phase">-</span>
-    </div>
     <nav class="navbar">
         <div class="nav-brand">
             <span class="brand-flag" aria-hidden="true">
@@ -34,6 +31,8 @@
             <h1>InfraSentinel-CI</h1>
         </div>
         <div class="nav-status">
+            <span id="demo-badge" hidden title="Mode demonstration : scenario d'attaques rejoue, blocages simules (aucune regle de pare-feu)"
+                  style="background:rgba(180,83,9,0.15);color:#f59e0b;border:1px solid rgba(245,158,11,0.4);border-radius:999px;padding:2px 10px;font-size:0.75rem;font-weight:600;margin-right:8px;">DEMO</span>
             <span id="connection-status" class="status-dot offline"></span>
             <span id="connection-text">Deconnecte</span>
         </div>
