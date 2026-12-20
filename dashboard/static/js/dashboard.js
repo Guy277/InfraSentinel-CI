@@ -729,8 +729,8 @@ class Dashboard {
             container.appendChild(notice);
 
             const globe = Globe()
-                .globeImageUrl('https://unpkg.com/three-globe/example/img/earth-blue-marble.jpg')
-                .backgroundImageUrl('https://unpkg.com/three-globe/example/img/night-sky.png')
+                .globeImageUrl('/static/img/earth-blue-marble.jpg')
+                .backgroundImageUrl('/static/img/night-sky.png')
                 .pointsData([])
             .pointAltitude(0.12)
             .pointRadius(d => {
@@ -1120,6 +1120,15 @@ class Dashboard {
         const stats = await this.apiFetch('/api/stats');
         if (!stats) return;
         this.updateStatsFromWS(stats);
+        this.updateDemoBanner(stats);
+    }
+
+    updateDemoBanner(stats) {
+        const banner = document.getElementById('demo-banner');
+        if (!banner) return;
+        banner.hidden = !stats.demo_mode;
+        const phase = document.getElementById('demo-phase');
+        if (phase && stats.sniffer) phase.textContent = stats.sniffer.demo_phase || '-';
     }
 
     async fetchIncidents() {

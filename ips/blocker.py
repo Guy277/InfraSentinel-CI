@@ -21,7 +21,10 @@ def _is_ipv6(ip: str) -> bool:
 
 
 class IPBlocker:
-    def __init__(self):
+    def __init__(self, simulate: bool = False):
+        # simulate=True : aucune regle de pare-feu n'est creee (mode demo)
+        self.simulate = simulate
+        self._last_simulated = False
         self._blocked = {}
         self._lock = threading.Lock()
         self._unblock_thread = None
@@ -35,11 +38,11 @@ class IPBlocker:
         if duration is None:
             duration = BLOCK_DURATION
 
-        if is_recidive:
-            prev_blocks = self._blocked.get(ip, {}).get("block_count", 0)
-            duration = min(int(duration * (RECIDIVE_MULTIPLIER ** prev_blocks)), MAX_BLOCK_DURATION)
-
         with self._lock:
+            if is_recidive:
+                prev_blocks = self._blocked.get(ip, {}).get("block_count", 0)
+                duration = min(int(duration * (RECIDIVE_MULTIPLIER ** prev_blocks)), MAX_BLOCK_DURATION)
+
             if ip in self._blocked and self._blocked[ip].get("is_active"):
                 self._blocked[ip]["block_count"] = self._blocked[ip].get("block_count", 0) + 1
                 self._blocked[ip]["block_until"] = datetime.now() + timedelta(seconds=duration)
@@ -57,10 +60,15 @@ class IPBlocker:
                     "block_count": 1,
                 }
 
+        self._last_simulated = False
         success = self._apply_iptables_block(ip)
+        with self._lock:
+            self._blocked[ip]["simulated"] = self._last_simulated
         result = {
             "ip": ip,
             "blocked": success,
+            # True si aucune regle n'a reellement ete posee sur le pare-feu
+            "simulated": self._last_simulated,
             "duration": duration,
             "reason": reason,
             "block_count": self._blocked[ip]["block_count"],
@@ -85,6 +93,10 @@ class IPBlocker:
         return {"ip": ip, "unblocked": success}
 
     def _apply_iptables_block(self, ip: str) -> bool:
+        if self.simulate:
+            self._last_simulated = True
+            logger.warning(f"[SIMULATION] Blocage de {ip} (aucune regle de pare-feu creee)")
+            return True
         if IS_WINDOWS:
             return self._apply_windows_firewall_block(ip)
         else:
@@ -112,7 +124,8 @@ class IPBlocker:
             logger.error(f"{iptables_cmd} error for {ip}: {e}")
             return False
         except FileNotFoundError:
-            logger.error(f"{iptables_cmd} not found. Blocking simulated.")
+            logger.error(f"{iptables_cmd} not found. Blocking simulated (no firewall rule).")
+            self._last_simulated = True
             return True
         except Exception as e:
             logger.error(f"Block error for {ip}: {e}")
@@ -122,7 +135,7 @@ class IPBlocker:
         """Bloque une IP via Windows Firewall."""
         rule_name = f"IDS_BLOCK_{ip.replace('.', '_')}"
         try:
-            subprocess.run(
+            result = subprocess.run(
                 ["netsh", "advfirewall", "firewall", "add", "rule",
                  f"name={rule_name}",
                  "dir=in",
@@ -132,6 +145,13 @@ class IPBlocker:
                 capture_output=True,
                 timeout=10
             )
+            if result.returncode != 0:
+                # Souvent : console non lancee en administrateur
+                logger.error(
+                    f"Windows Firewall refused to block {ip} "
+                    f"(code {result.returncode}). Run as administrator."
+                )
+                return False
             logger.info(f"Windows Firewall rule added: block {ip}")
             return True
         except Exception as e:
@@ -139,6 +159,8 @@ class IPBlocker:
             return False
 
     def _remove_iptables_block(self, ip: str) -> bool:
+        if self.simulate:
+            return True
         if IS_WINDOWS:
             return self._remove_windows_firewall_block(ip)
         else:

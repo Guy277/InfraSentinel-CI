@@ -5,8 +5,7 @@ import asyncio
 from datetime import datetime
 from typing import Optional, Callable
 
-from config.settings import NETWORK_INTERFACE
-from capture.sniffer import NetworkSniffer
+from config.settings import NETWORK_INTERFACE, CAPTURE_MODE
 from capture.port_scanner import PortScanner
 from capture.log_collector import LogCollector
 from ai_engine.anomaly_detector import AnomalyDetector
@@ -41,7 +40,14 @@ class SecurityAgent:
     def __init__(self):
         # Couche 1 - Capture
         # Laisse le sniffer auto-detecter l'interface si aucune valeur n'est fournie.
-        self.sniffer = NetworkSniffer(interface=NETWORK_INTERFACE or None)
+        self.demo_mode = CAPTURE_MODE == "demo"
+        if self.demo_mode:
+            # Rejeu de scenario : ni Npcap, ni droits admin, ni vrai pare-feu
+            from capture.demo_replay import DemoSniffer
+            self.sniffer = DemoSniffer()
+        else:
+            from capture.sniffer import NetworkSniffer
+            self.sniffer = NetworkSniffer(interface=NETWORK_INTERFACE or None)
         self.scanner = PortScanner()
         self.log_collector = LogCollector()
 
@@ -52,7 +58,7 @@ class SecurityAgent:
         self.signature_detector.load_from_directory(RULES_PATH)
 
         # Couche 3 - Reponse
-        self.blocker = IPBlocker()
+        self.blocker = IPBlocker(simulate=self.demo_mode)
         self.alert_manager = AlertManager()
         self.incident_logger = IncidentLogger()
         self.webhook_manager = get_webhook_manager()
@@ -332,8 +338,10 @@ class SecurityAgent:
         self.sniffer.start()
         self.sniffer.packet_callback = self._on_packet
         self.blocker.start()
-        self.scanner.start()
-        self.log_collector.start()
+        if not self.demo_mode:
+            # En demo, pas de scan nmap du reseau local ni de lecture des journaux systeme
+            self.scanner.start()
+            self.log_collector.start()
 
         # Demarrer la boucle d'analyse IA
         self._analysis_thread = threading.Thread(
@@ -645,6 +653,7 @@ class SecurityAgent:
         stats["connections"] = self.alert_manager.ws_manager.connection_count
         stats["model_trained"] = self.detector.is_trained
         stats["version"] = self.VERSION
+        stats["demo_mode"] = self.demo_mode
         stats["whitelist_count"] = len(self.incident_logger.get_whitelist(active_only=True))
         stats["fp_stats"] = self.incident_logger.get_fp_stats()
         stats["chatbot_enabled"] = self.chatbot.is_enabled() if self.chatbot else False
