@@ -539,9 +539,14 @@ class SecurityChatbot:
                 return self._mask_ip(ip) if cloud_safe else ip
 
             # IP bloquees : la question la plus frequente en demo
-            blocker = getattr(self.agent, "blocker", None)
+            # Meme source que l'onglet "IPs bloquees" du dashboard (la base),
+            # sinon la memoire du bloqueur (lancement en cours uniquement)
             blocked = []
-            if blocker is not None and hasattr(blocker, "get_blocked_ips"):
+            inc_logger = getattr(self.agent, "incident_logger", None)
+            blocker = getattr(self.agent, "blocker", None)
+            if inc_logger is not None and hasattr(inc_logger, "get_blocked_ips"):
+                blocked = inc_logger.get_blocked_ips(active_only=True)
+            elif blocker is not None and hasattr(blocker, "get_blocked_ips"):
                 blocked = [b for b in blocker.get_blocked_ips() if b.get("is_active")]
             context += f"\n=== IP BLOQUEES ACTUELLEMENT ({len(blocked)}) ===\n"
             if blocked:

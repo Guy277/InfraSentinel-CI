@@ -17,6 +17,10 @@ if "%LLM_DIR%"=="" set "LLM_DIR=%USERPROFILE%\Desktop\SIRA\services\models\llm"
 if "%LLM_MODEL%"=="" set "LLM_MODEL=Ministral-3-3B-Instruct-2512-Q4_K_M.gguf"
 
 set CAPTURE_MODE=demo
+REM Base dediee a la demo, videe a chaque lancement : la demo repart de zero
+set DB_TYPE=sqlite
+set "DB_SQLITE_PATH=%~dp0data\demo.db"
+if exist "%~dp0data\demo.db" del /q "%~dp0data\demo.db"
 set DEMO_STEP_SECONDS=15
 set AGGREGATION_WINDOW=5
 set CHATBOT_CLOUD_ENABLED=false
