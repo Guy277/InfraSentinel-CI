@@ -93,21 +93,30 @@ Si `DASHBOARD_PASSWORD` est vide ou trivial (`admin`...), un mot de passe
 aléatoire est généré à chaque démarrage et affiché une seule fois dans la
 console (jamais dans les fichiers de log).
 
-### Chatbot IA local (Ollama, recommandé)
+### Chatbot IA local (recommandé)
 
-Par défaut, le chatbot utilise un modèle de langage **exécuté sur la machine**
-via [Ollama](https://ollama.com) : les journaux de sécurité ne sont jamais
-envoyés à un service externe, et l'assistant fonctionne sans Internet.
+Par défaut, le chatbot utilise un modèle de langage **exécuté sur la machine** :
+les journaux de sécurité ne sont jamais envoyés à un service externe, et
+l'assistant fonctionne sans Internet. Deux serveurs locaux sont pris en charge :
 
-1. Installer Ollama depuis https://ollama.com/download (Windows, macOS, Linux)
-2. Télécharger le modèle (environ 2 Go, une seule fois) : `ollama pull qwen2.5:3b`
-3. Vérifier : `ollama run qwen2.5:3b "Bonjour"`
-4. Démarrer InfraSentinel CI : le badge du chatbot affiche « IA locale (qwen2.5:3b) »
+**llama.cpp (par défaut, `CHATBOT_PROVIDER=llamacpp`)** : `llama-server` avec un
+modèle GGUF, par exemple Ministral 3 3B Instruct (Q4_K_M, ~2 Go, tourne sans GPU).
 
-Si Ollama n'est pas lancé ou si le modèle est absent, le chatbot répond avec
+```cmd
+llama-server.exe -m Ministral-3-3B-Instruct-2512-Q4_K_M.gguf --host 127.0.0.1 --port 8300 --ctx-size 4096 --jinja
+```
+
+`run_demo.bat` le démarre tout seul s'il le trouve dans `LLM_DIR`
+(par défaut `%USERPROFILE%\Desktop\SIRA\services\models\llm`, le même modèle que
+l'assistant vocal SIRA). Si SIRA tourne déjà, le serveur du port 8300 est partagé.
+
+**Ollama (`CHATBOT_PROVIDER=ollama`)** : installer https://ollama.com/download,
+puis `ollama pull qwen2.5:3b` (`OLLAMA_MODEL` pour en choisir un autre).
+
+Dans les deux cas, si le modèle n'est pas lancé, le chatbot répond avec
 l'assistant intégré (réponses préparées à partir des statistiques de l'agent) :
-la démo ne plante pas. Il réessaie Ollama toutes les 30 secondes.
-Autre modèle léger possible : `llama3.2:3b` (`OLLAMA_MODEL=llama3.2:3b`).
+la démo ne plante pas. Il réessaie toutes les 30 secondes, et un premier appel
+de préchauffage est fait en tâche de fond dès que le modèle répond.
 
 ### Chatbot cloud (optionnel)
 

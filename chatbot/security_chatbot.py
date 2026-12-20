@@ -14,6 +14,9 @@ from config.settings import (
     CHATBOT_REDACT_IPS_FOR_CLOUD,
     GEMINI_API_KEY,
     GROQ_API_KEY,
+    LLAMACPP_TIMEOUT,
+    LLAMACPP_URL,
+    LOCAL_LLM_PROVIDERS,
     OLLAMA_MODEL,
     OLLAMA_TIMEOUT,
     OLLAMA_URL,
@@ -40,16 +43,19 @@ class SecurityChatbot:
     def __init__(self, agent=None):
         self.agent = agent
         self.incident_logger = None
-        self.cloud_provider = CHATBOT_PROVIDER or "ollama"
+        self.cloud_provider = CHATBOT_PROVIDER or "llamacpp"
         self.groq_client = None
         # Ollama = LLM execute sur la machine : pas d'Internet, pas de donnees
         # envoyees a un tiers. Le "connecteur LLM" garde le nom cloud_* dans le
         # code par compatibilite, mais il reste actif hors connexion.
-        self.is_local_llm = self.cloud_provider == "ollama"
+        self.is_local_llm = self.cloud_provider in LOCAL_LLM_PROVIDERS
         self._ollama_last_check = 0.0
+        self._warmed = False
 
-        if self.is_local_llm:
+        if self.cloud_provider == "ollama":
             self.model_name = OLLAMA_MODEL
+        elif self.cloud_provider == "llamacpp":
+            self.model_name = "llama-server"  # remplace par le nom du modele charge
         elif self.cloud_provider == "gemini":
             self.model_name = "gemini-1.5-flash"
         else:
@@ -173,8 +179,10 @@ class SecurityChatbot:
         self.cloud_available = False
         self.groq_client = None
 
-        if self.is_local_llm:
+        if self.cloud_provider == "ollama":
             return self._check_ollama()
+        if self.cloud_provider == "llamacpp":
+            return self._check_llamacpp()
 
         if self.cloud_provider == "gemini":
             if not GEMINI_API_KEY:
@@ -235,9 +243,95 @@ class SecurityChatbot:
         self.cloud_reason = ""
         self.cloud_available = True
         logger.info(f"Ollama ready at {OLLAMA_URL} with model {wanted}")
+        self._warm_up()
         return True
 
-    def _call_ollama(self, prompt: str) -> str:
+    def _check_llamacpp(self) -> bool:
+        """Verifie que llama-server repond et a fini de charger son modele."""
+        self._ollama_last_check = time.time()
+        try:
+            with urlopen(Request(f"{LLAMACPP_URL}/health", method="GET"), timeout=3) as resp:
+                resp.read()
+        except HTTPError as exc:
+            self.cloud_reason = (
+                "Le modele local est en cours de chargement." if exc.code == 503
+                else f"llama-server repond en erreur (HTTP {exc.code})."
+            )
+            logger.warning(self.cloud_reason)
+            return False
+        except Exception:
+            self.cloud_reason = (
+                "Le modele local (llama-server, " + LLAMACPP_URL + ") n'est pas lance. "
+                "Reponses de l'assistant integre en attendant."
+            )
+            logger.warning(f"llama-server unreachable at {LLAMACPP_URL}: local fallback")
+            return False
+
+        try:
+            with urlopen(Request(f"{LLAMACPP_URL}/v1/models", method="GET"), timeout=3) as resp:
+                models = json.loads(resp.read().decode("utf-8")).get("data", [])
+            if models and models[0].get("id"):
+                # "C:\...\Ministral-3-3B-Instruct-2512-Q4_K_M.gguf" -> "Ministral-3-3B-Instruct-2512-Q4_K_M"
+                name = re.split(r"[\\/]", models[0]["id"])[-1]
+                self.model_name = re.sub(r"\.gguf$", "", name, flags=re.IGNORECASE)
+        except Exception:
+            pass
+
+        self.cloud_reason = ""
+        self.cloud_available = True
+        logger.info(f"llama-server ready at {LLAMACPP_URL} with model {self.model_name}")
+        self._warm_up()
+        return True
+
+    def _warm_up(self):
+        """Premier appel en tache de fond : le modele lit et garde en cache les
+        consignes systeme, pour que la premiere vraie question soit rapide."""
+        if self._warmed:
+            return
+        self._warmed = True
+
+        def _run():
+            try:
+                self._call_local_llm("Bonjour", max_tokens=1)
+                logger.info("Local LLM warmed up")
+            except Exception as exc:
+                logger.info(f"Local LLM warm-up skipped: {exc}")
+
+        import threading
+        threading.Thread(target=_run, daemon=True, name="llm-warmup").start()
+
+    def _call_local_llm(self, prompt: str, max_tokens: int = 300) -> str:
+        if self.cloud_provider == "ollama":
+            return self._call_ollama(prompt, max_tokens)
+        return self._call_llamacpp(prompt, max_tokens)
+
+    def _call_llamacpp(self, prompt: str, max_tokens: int = 300) -> str:
+        # Un seul message "system" puis "user" : certains modeles (Ministral)
+        # refusent plusieurs messages system.
+        payload = json.dumps({
+            "messages": [
+                {"role": "system", "content": self._system_prompt},
+                {"role": "user", "content": prompt},
+            ],
+            "temperature": 0.2,
+            "max_tokens": max_tokens,
+            "cache_prompt": True,
+        }).encode("utf-8")
+        req = Request(
+            f"{LLAMACPP_URL}/v1/chat/completions",
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(req, timeout=LLAMACPP_TIMEOUT) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        choices = data.get("choices") or [{}]
+        text = ((choices[0].get("message") or {}).get("content") or "").strip()
+        if not text and max_tokens > 1:
+            raise RuntimeError("Reponse vide de llama-server.")
+        return text
+
+    def _call_ollama(self, prompt: str, max_tokens: int = 300) -> str:
         payload = json.dumps({
             "model": self.model_name,
             "messages": [
@@ -245,7 +339,7 @@ class SecurityChatbot:
                 {"role": "user", "content": prompt},
             ],
             "stream": False,
-            "options": {"temperature": 0.2, "num_predict": 300},
+            "options": {"temperature": 0.2, "num_predict": max_tokens},
         }).encode("utf-8")
         req = Request(
             f"{OLLAMA_URL}/api/chat",
@@ -256,7 +350,7 @@ class SecurityChatbot:
         with urlopen(req, timeout=OLLAMA_TIMEOUT) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         text = (data.get("message") or {}).get("content", "").strip()
-        if not text:
+        if not text and max_tokens > 1:
             raise RuntimeError("Reponse vide d'Ollama.")
         return text
 
@@ -352,7 +446,7 @@ class SecurityChatbot:
 
         provider = "local"
         if self.is_local_llm and self.cloud_runtime_enabled:
-            provider = "ollama"
+            provider = self.cloud_provider
         elif mode == "hybrid":
             provider = f"local+{self.cloud_provider}"
         elif mode == "cloud":
@@ -544,7 +638,7 @@ class SecurityChatbot:
 
         msg = message.lower()
         mode = self._get_mode()
-        llm_label = "🖥️ ÉTAT : IA locale (Ollama) indisponible" if self.is_local_llm else "☁️ ÉTAT : Mode Cloud Inactif"
+        llm_label = "🖥️ ÉTAT : IA locale indisponible" if self.is_local_llm else "☁️ ÉTAT : Mode Cloud Inactif"
         fallback_str = f"\n\n<br><br>\n\n---\n**{llm_label}** - _{fallback_reason}_" if fallback_reason else ""
 
         if self._looks_like_greeting(msg):
@@ -884,7 +978,7 @@ class SecurityChatbot:
                 f"Question: {message}\n"
                 "Reponse courte et precise en francais."
             )
-            return self._call_ollama(prompt)
+            return self._call_local_llm(prompt)
         prompt = (
             "Contexte (anonymise):\n"
             f"{context}\n"
@@ -916,7 +1010,7 @@ class SecurityChatbot:
         # Ollama lance apres le demarrage de l'agent : on reessaie toutes les 30 s
         if (self.is_local_llm and not self.cloud_available
                 and time.time() - self._ollama_last_check > 30):
-            if self._check_ollama():
+            if self._init_cloud_connector():
                 self.cloud_runtime_enabled = True
 
         if self.cloud_runtime_enabled and self.cloud_available:
@@ -934,7 +1028,7 @@ class SecurityChatbot:
                     # Ollama arrete ou trop lent : assistant integre, nouvel essai plus tard
                     self.cloud_available = False
                     self.cloud_runtime_enabled = False
-                    self.cloud_reason = "Ollama ne repond pas. Reponse de l'assistant integre."
+                    self.cloud_reason = "L'IA locale ne repond pas. Reponse de l'assistant integre."
                     return self._local_answer(message, fallback_reason=self.cloud_reason)
 
                 lowered = raw_error.lower()

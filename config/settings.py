@@ -131,16 +131,23 @@ RETRAIN_MIN_SAMPLES = int(os.getenv("RETRAIN_MIN_SAMPLES", 50))
 # SignatureDetector (Snort/Suricata rules)
 RULES_PATH = os.getenv("RULES_PATH", str(BASE_DIR / "rules"))
 
-# Chatbot IA : ollama (LLM local, par defaut), gemini ou groq (cloud)
+# Chatbot IA :
+#   llamacpp (defaut) = LLM local servi par llama-server (llama.cpp), API compatible OpenAI
+#   ollama            = LLM local servi par Ollama
+#   gemini / groq     = LLM cloud (cle API, IP masquees avant envoi)
+# Avec un LLM local, les journaux ne quittent jamais la machine.
 CHATBOT_ENABLED = os.getenv("CHATBOT_ENABLED", "true").lower() == "true"
-CHATBOT_PROVIDER = os.getenv("CHATBOT_PROVIDER", "ollama").strip().lower()
-# Ollama : le modele tourne sur la machine, les journaux ne la quittent jamais
+CHATBOT_PROVIDER = os.getenv("CHATBOT_PROVIDER", "llamacpp").strip().lower()
+LOCAL_LLM_PROVIDERS = ("llamacpp", "ollama")
+# llama-server (ex. Ministral 3 3B en GGUF) ; 8300 = port utilise par SIRA
+LLAMACPP_URL = os.getenv("LLAMACPP_URL", "http://127.0.0.1:8300").rstrip("/")
+LLAMACPP_TIMEOUT = float(os.getenv("LLAMACPP_TIMEOUT", 90))
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:3b").strip()
 OLLAMA_TIMEOUT = float(os.getenv("OLLAMA_TIMEOUT", 90))
 CHATBOT_MODEL = os.getenv(
     "CHATBOT_MODEL",
-    OLLAMA_MODEL if CHATBOT_PROVIDER == "ollama" else "gemini-2.0-flash",
+    {"ollama": OLLAMA_MODEL, "llamacpp": "llama-server"}.get(CHATBOT_PROVIDER, "gemini-2.0-flash"),
 )
 CHATBOT_LOCAL_ENABLED = os.getenv("CHATBOT_LOCAL_ENABLED", "true").lower() == "true"
 CHATBOT_CLOUD_ENABLED = os.getenv("CHATBOT_CLOUD_ENABLED", "true").lower() == "true"

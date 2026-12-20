@@ -24,7 +24,9 @@ class FakeAgent:
 
 
 def test_fallback_when_ollama_is_down(monkeypatch):
-    monkeypatch.setattr(sc, "OLLAMA_URL", "http://127.0.0.1:9")  # port ferme
+    # ports fermes : aucun LLM local ne repond
+    monkeypatch.setattr(sc, "OLLAMA_URL", "http://127.0.0.1:9")
+    monkeypatch.setattr(sc, "LLAMACPP_URL", "http://127.0.0.1:9")
     bot = sc.SecurityChatbot(agent=FakeAgent())
     if not bot.is_local_llm:
         return  # fournisseur cloud configure dans .env : test non applicable
@@ -36,6 +38,7 @@ def test_fallback_when_ollama_is_down(monkeypatch):
 
 def test_offline_does_not_disable_local_llm(monkeypatch):
     monkeypatch.setattr(sc, "OLLAMA_URL", "http://127.0.0.1:9")
+    monkeypatch.setattr(sc, "LLAMACPP_URL", "http://127.0.0.1:9")
     bot = sc.SecurityChatbot(agent=FakeAgent())
     if not bot.is_local_llm:
         return
