@@ -426,6 +426,7 @@ class SecurityAgent:
 
         # Determiner le type de menace
         threat_type = self._classify_threat(stats, risk_details)
+        risk_details["threat_type"] = threat_type.value
 
         # Creer l'evenement de securite
         event = SecurityEvent(

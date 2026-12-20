@@ -1654,6 +1654,9 @@ class Dashboard {
         document.getElementById('export-csv-btn')?.addEventListener('click', () => {
             window.open('/api/incidents/export?fmt=csv', '_blank');
         });
+        document.getElementById('export-audit-btn')?.addEventListener('click', () => {
+            window.open('/api/rapport-audit?hours=24', '_blank');
+        });
 
         document.getElementById('log-filter-btn')?.addEventListener('click', () => {
             const severity = document.getElementById('log-severity')?.value;

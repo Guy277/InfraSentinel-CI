@@ -21,6 +21,7 @@ from config.settings import (
 )
 from ips.alert_manager import _sanitize
 from ips.incident_logger import IncidentLogger
+from ips.audit_report import build_audit_report
 from capture.geolocation import GeoLocator
 
 logger = logging.getLogger(__name__)
@@ -216,14 +217,8 @@ async def get_incidents(
     )
 
 
-@app.get("/api/incidents/{incident_id}")
-async def get_incident(incident_id: int, username: str = Depends(authenticate)):
-    inc = incident_logger.get_incident(incident_id)
-    if not inc:
-        raise HTTPException(status_code=404, detail="Incident not found")
-    return inc
-
-
+# Declaree AVANT /api/incidents/{incident_id} : sinon "export" est pris pour un
+# identifiant d'incident et la route renvoie une erreur 422.
 @app.get("/api/incidents/export")
 async def export_incidents(
         fmt: str = Query("json", pattern="^(json|csv)$"),
@@ -239,6 +234,32 @@ async def export_incidents(
 
 
 # ─── API: Blocked IPs ─────────────────────────────────────────────
+
+@app.get("/api/rapport-audit")
+async def audit_report(
+    hours: int = Query(24, ge=1, le=24 * 365),
+    username: str = Depends(authenticate),
+):
+    """Rapport de surveillance horodate (Markdown + empreinte SHA-256)."""
+    report = build_audit_report(incident_logger, _get_agent(), hours=hours)
+    filename = f"rapport_infrasentinel_{datetime.now():%Y%m%d_%H%M}.md"
+    return Response(
+        content=report["markdown"],
+        media_type="text/markdown; charset=utf-8",
+        headers={
+            "Content-Disposition": f"attachment; filename={filename}",
+            "X-Report-SHA256": report["sha256"],
+        },
+    )
+
+
+@app.get("/api/incidents/{incident_id}")
+async def get_incident(incident_id: int, username: str = Depends(authenticate)):
+    inc = incident_logger.get_incident(incident_id)
+    if not inc:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    return inc
+
 
 @app.get("/api/blocked-ips")
 async def get_blocked_ips(username: str = Depends(authenticate)):
