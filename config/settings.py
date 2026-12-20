@@ -50,6 +50,8 @@ BLOCK_DURATION = int(os.getenv("BLOCK_DURATION", 3600))
 MAX_BLOCK_DURATION = int(os.getenv("MAX_BLOCK_DURATION", 86400))
 RECIDIVE_MULTIPLIER = float(os.getenv("RECIDIVE_MULTIPLIER", 2.0))
 AUTO_BLOCK_CRITICAL = os.getenv("AUTO_BLOCK_CRITICAL", "true").lower() == "true"
+# Bloquer aussi les scans de ports et DoS classes "moyen" (desactive par defaut)
+AUTO_BLOCK_MEDIUM = os.getenv("AUTO_BLOCK_MEDIUM", "false").lower() == "true"
 
 # Alerts
 SMTP_SERVER = os.getenv("SMTP_SERVER", "localhost")

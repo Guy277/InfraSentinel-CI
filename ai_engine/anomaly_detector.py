@@ -23,6 +23,9 @@ class AnomalyDetector:
         self.scaler = StandardScaler()
         self._is_trained = False
         self._lock = threading.Lock()
+        # Bornes de calibration du score (calculees a l'entrainement)
+        self._calib_normal = None   # decision_function la plus "normale" vue
+        self._calib_anomaly = None  # decision_function la plus "anormale" vue
         self._feature_names = [
             "packet_count", "total_bytes", "unique_ports", "frequency",
             "unique_dst_ips", "syn_count", "syn_ratio", "bytes_per_packet",
@@ -68,6 +71,7 @@ class AnomalyDetector:
                 n_jobs=-1,
             )
             self.model.fit(X_scaled)
+            self._calibrate(X_scaled)
             self._is_trained = True
             self._save_model()
             logger.info(f"Model trained on {X.shape[0]} samples")
@@ -117,8 +121,7 @@ class AnomalyDetector:
             results = {}
             ips = list(ip_stats.keys())
             for i, ip in enumerate(ips):
-                anomaly_score = -raw_scores[i]
-                normalized_score = self._normalize_score(anomaly_score)
+                normalized_score = self._normalize_score(raw_scores[i])
                 risk_level = self._classify_risk(normalized_score)
                 is_anomaly = predictions[i] == -1
 
@@ -131,8 +134,35 @@ class AnomalyDetector:
                 }
             return results
 
-    def _normalize_score(self, score):
-        return max(0.0, min(1.0, 1.0 / (1.0 + np.exp(-score))))
+    def _calibrate(self, X_scaled):
+        """Memorise l'etendue des scores vus a l'entrainement.
+
+        decision_function d'Isolation Forest vaut 0 a la frontiere
+        normal/anormal, est positive pour le trafic normal et negative
+        pour les anomalies. On garde les extremes (percentiles 1 et 99)
+        pour ramener ensuite le score sur une echelle 0-1 lisible.
+        """
+        scores = self.model.decision_function(X_scaled)
+        self._calib_normal = max(float(np.percentile(scores, 99)), 1e-6)
+        self._calib_anomaly = min(float(np.percentile(scores, 1)), -1e-6)
+
+    def _normalize_score(self, raw_score):
+        """Convertit decision_function en score de risque entre 0 et 1.
+
+        - frontiere du modele (raw = 0)        -> 0.5
+        - trafic tres normal (raw >= p99)      -> 0.0
+        - anomalie forte (raw <= p1)           -> 1.0
+
+        L'ancienne version utilisait une sigmoide qui ecrasait tous les
+        scores entre ~0.38 et ~0.62 : le niveau "critique" n'etait
+        jamais atteint par l'IA.
+        """
+        raw = float(raw_score)
+        if raw >= 0:
+            score = 0.5 - 0.5 * min(raw / self._calib_normal, 1.0)
+        else:
+            score = 0.5 + 0.5 * min(raw / self._calib_anomaly, 1.0)
+        return float(max(0.0, min(1.0, score)))
 
     def _classify_risk(self, score):
         if score <= RISK_LOW_MAX:
@@ -145,7 +175,12 @@ class AnomalyDetector:
         try:
             MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
             with open(MODEL_PATH, "wb") as f:
-                pickle.dump({"model": self.model, "scaler": self.scaler}, f)
+                pickle.dump({
+                    "model": self.model,
+                    "scaler": self.scaler,
+                    "calib_normal": self._calib_normal,
+                    "calib_anomaly": self._calib_anomaly,
+                }, f)
             logger.info(f"Model saved to {MODEL_PATH}")
         except Exception as e:
             logger.error(f"Failed to save model: {e}")
@@ -155,8 +190,13 @@ class AnomalyDetector:
             if MODEL_PATH.exists():
                 with open(MODEL_PATH, "rb") as f:
                     data = pickle.load(f)
+                if data.get("calib_normal") is None:
+                    logger.info("Old model format (no calibration): retraining")
+                    return False
                 self.model = data["model"]
                 self.scaler = data["scaler"]
+                self._calib_normal = data["calib_normal"]
+                self._calib_anomaly = data["calib_anomaly"]
                 self._is_trained = True
                 logger.info("Model loaded from disk")
                 return True
@@ -202,6 +242,7 @@ class AnomalyDetector:
                     n_jobs=-1,
                 )
                 self.model.fit(X_scaled)
+                self._calibrate(X_scaled)
                 self._is_trained = True
                 self._save_model()
                 logger.info(f"Model retrained with {training_data.shape[0]} samples")

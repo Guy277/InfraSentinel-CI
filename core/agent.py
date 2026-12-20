@@ -10,7 +10,7 @@ from capture.sniffer import NetworkSniffer
 from capture.port_scanner import PortScanner
 from capture.log_collector import LogCollector
 from ai_engine.anomaly_detector import AnomalyDetector
-from ai_engine.risk_scorer import RiskScorer
+from ai_engine.risk_scorer import RiskScorer, classify_threat
 from ai_engine.signature_detector import get_signature_detector
 from ips.blocker import IPBlocker
 from ips.alert_manager import AlertManager
@@ -445,22 +445,7 @@ class SecurityAgent:
 
     def _classify_threat(self, stats: dict, risk: dict) -> ThreatType:
         """Classifie le type de menace base sur le comportement."""
-        syn_ratio = stats.get("syn_count", 0) / max(stats.get("packet_count", 1), 1)
-        unique_ports = stats.get("unique_ports", 0)
-        frequency = stats.get("frequency", 0)
-        total_bytes = stats.get("total_bytes", 0)
-
-        if syn_ratio > 0.8 and unique_ports > 50:
-            return ThreatType.PORT_SCAN
-        if frequency > 100 and syn_ratio > 0.7:
-            return ThreatType.DOS_ATTACK
-        if unique_ports < 5 and frequency > 10:
-            return ThreatType.BRUTE_FORCE
-        if total_bytes > 100000 and frequency < 20:
-            return ThreatType.DATA_EXFILTRATION
-        if risk.get("is_anomaly"):
-            return ThreatType.ANOMALY
-        return ThreatType.UNKNOWN
+        return ThreatType(classify_threat(stats, risk))
 
     def _make_decision(self, event: SecurityEvent, stats: dict) -> AgentDecision:
         """Le coeur de l'intelligence de l'agent.
@@ -829,7 +814,9 @@ class SecurityPolicy:
             RISK_LOW_MAX, RISK_MEDIUM_MAX,
         )
         self.auto_block_critical = AUTO_BLOCK_CRITICAL
-        self.auto_block_medium_threats = False
+        from config.settings import AUTO_BLOCK_MEDIUM
+        # Bloquer aussi les scans de ports / DoS de niveau "moyen"
+        self.auto_block_medium_threats = AUTO_BLOCK_MEDIUM
         self.alert_on_low = False
         self.base_block_duration = BLOCK_DURATION
         self.risk_low_max = RISK_LOW_MAX

@@ -51,6 +51,10 @@ class VulnerabilityAssessment:
 
 
 class RiskScorer:
+    # Ponderation du score combine (somme = 1)
+    WEIGHTS_WITH_SCAN = {"ai": 0.45, "behavior": 0.35, "vuln": 0.20}
+    WEIGHTS_WITHOUT_SCAN = {"ai": 0.55, "behavior": 0.45, "vuln": 0.0}
+
     def __init__(self):
         self.ip_history = defaultdict(list)
         self.ip_baseline = {}
@@ -66,11 +70,18 @@ class RiskScorer:
         if scan_data:
             vuln = VulnerabilityAssessment.assess_ports(scan_data.get("ports", []))
             vuln_score = vuln["vulnerability_score"]
+            weights = self.WEIGHTS_WITH_SCAN
+        else:
+            # Sans resultat du scanner de ports, on ne penalise pas le score
+            # avec une composante a 0 : les poids sont repartis sur l'IA et
+            # l'analyse comportementale. (Avant, le maximum possible etait
+            # ~0.61 alors que le seuil "critique" est 0.70.)
+            weights = self.WEIGHTS_WITHOUT_SCAN
 
         combined_score = (
-            base_score * 0.5 +
-            behavioral_score * 0.3 +
-            vuln_score * 0.2
+            base_score * weights["ai"] +
+            behavioral_score * weights["behavior"] +
+            vuln_score * weights["vuln"]
         )
         combined_score = min(1.0, combined_score)
 
@@ -94,6 +105,7 @@ class RiskScorer:
             "behavioral_score": round(behavioral_score, 4),
             "vulnerability_score": round(vuln_score, 4),
             "combined_score": round(combined_score, 4),
+            "weights": weights,
             "risk_level": risk_level,
             "is_anomaly": prediction.get("is_anomaly", False),
             "packet_count": stats.get("packet_count", 0),
@@ -188,3 +200,28 @@ class RiskScorer:
         """Supprime l'historique de faux positifs d'une IP."""
         if ip in self._fp_ips:
             del self._fp_ips[ip]
+
+
+def classify_threat(stats: dict, risk: dict) -> str:
+    """Classe le type de menace a partir du comportement observe.
+
+    Retourne la valeur texte d'un ThreatType (core.events). Fonction pure,
+    sans dependance a la capture reseau, pour pouvoir etre testee.
+    """
+    packet_count = max(stats.get("packet_count", 1), 1)
+    syn_ratio = stats.get("syn_count", 0) / packet_count
+    unique_ports = stats.get("unique_ports", 0)
+    frequency = stats.get("frequency", 0)
+    total_bytes = stats.get("total_bytes", 0)
+
+    if unique_ports > 50 and (syn_ratio > 0.5 or frequency > 50):
+        return "port_scan"
+    if frequency > 100:
+        return "dos_attack"
+    if unique_ports < 5 and frequency > 10:
+        return "brute_force"
+    if total_bytes > 100000 and frequency < 20:
+        return "data_exfiltration"
+    if risk.get("is_anomaly"):
+        return "anomaly"
+    return "unknown"
