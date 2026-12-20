@@ -19,7 +19,7 @@ REM Start the application
 echo Demarrage du systeme...
 echo.
 echo Accédez au dashboard: http://localhost:9090
-echo Login: admin / admin
+echo Login: admin / mot de passe dans .env (ou affiche au demarrage)
 echo.
 
 venv\Scripts\python.exe main.py

@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import json
+import sys
 import time
 from datetime import datetime
 from ipaddress import ip_address, AddressValueError
@@ -17,9 +18,11 @@ import secrets
 from config.settings import (
     DASHBOARD_HOST, DASHBOARD_PORT, SECRET_KEY,
     DASHBOARD_USER, DASHBOARD_PASSWORD,
+    SITE_LAT, SITE_LON,
 )
 from ips.alert_manager import _sanitize
 from ips.incident_logger import IncidentLogger
+from ips.audit_report import build_audit_report
 from capture.geolocation import GeoLocator
 
 logger = logging.getLogger(__name__)
@@ -36,7 +39,10 @@ def _validate_ip(ip: str) -> bool:
 
 app = FastAPI(title="InfraSentinel-CI", version="1.0.0")
 
-BASE_DIR = Path(__file__).resolve().parent
+if getattr(sys, "frozen", False):  # executable PyInstaller
+    BASE_DIR = Path(sys._MEIPASS) / "dashboard"
+else:
+    BASE_DIR = Path(__file__).resolve().parent
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
@@ -169,7 +175,12 @@ async def chatbot_status(username: str = Depends(authenticate)):
             "cloud_available": chatbot_status.get("cloud_available", False),
             "cloud_enabled": chatbot_status.get("cloud_enabled", False),
             "cloud_configured": chatbot_status.get("cloud_configured", False),
-            "reason": chatbot_status.get("reason") or service.get("reason"),
+            "local_llm": chatbot_status.get("local_llm", False),
+            # Un LLM local actif ne depend pas d'Internet : pas de motif "hors connexion"
+            "reason": (
+                "" if chatbot_status.get("local_llm") and chatbot_status.get("cloud_enabled")
+                else chatbot_status.get("reason") or service.get("reason")
+            ),
             "hybrid_mode": hybrid.get("mode"),
         }
     return {
@@ -212,14 +223,8 @@ async def get_incidents(
     )
 
 
-@app.get("/api/incidents/{incident_id}")
-async def get_incident(incident_id: int, username: str = Depends(authenticate)):
-    inc = incident_logger.get_incident(incident_id)
-    if not inc:
-        raise HTTPException(status_code=404, detail="Incident not found")
-    return inc
-
-
+# Declaree AVANT /api/incidents/{incident_id} : sinon "export" est pris pour un
+# identifiant d'incident et la route renvoie une erreur 422.
 @app.get("/api/incidents/export")
 async def export_incidents(
         fmt: str = Query("json", pattern="^(json|csv)$"),
@@ -235,6 +240,46 @@ async def export_incidents(
 
 
 # ─── API: Blocked IPs ─────────────────────────────────────────────
+
+@app.get("/api/soc-metrics")
+async def soc_metrics(username: str = Depends(authenticate)):
+    """Indicateurs SOC (MTTD, MTTR, ATT&CK) + performance mesuree du modele."""
+    a = _get_agent()
+    live = a.get_soc_metrics() if a and hasattr(a, "get_soc_metrics") else {}
+    evaluation = None
+    eval_path = Path(__file__).resolve().parent.parent / "docs" / "evaluation_detection.json"
+    try:
+        evaluation = json.loads(eval_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    return {"live": live, "evaluation": evaluation}
+
+
+@app.get("/api/rapport-audit")
+async def audit_report(
+    hours: int = Query(24, ge=1, le=24 * 365),
+    username: str = Depends(authenticate),
+):
+    """Rapport de surveillance horodate (Markdown + empreinte SHA-256)."""
+    report = build_audit_report(incident_logger, _get_agent(), hours=hours)
+    filename = f"rapport_infrasentinel_{datetime.now():%Y%m%d_%H%M}.md"
+    return Response(
+        content=report["markdown"],
+        media_type="text/markdown; charset=utf-8",
+        headers={
+            "Content-Disposition": f"attachment; filename={filename}",
+            "X-Report-SHA256": report["sha256"],
+        },
+    )
+
+
+@app.get("/api/incidents/{incident_id}")
+async def get_incident(incident_id: int, username: str = Depends(authenticate)):
+    inc = incident_logger.get_incident(incident_id)
+    if not inc:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    return inc
+
 
 @app.get("/api/blocked-ips")
 async def get_blocked_ips(username: str = Depends(authenticate)):
@@ -475,7 +520,7 @@ async def get_geo_threats(username: str = Depends(authenticate)):
     if not a:
         return {
             "threats": [],
-            "local": {"lat": 48.8566, "lon": 2.3522, "ip": "127.0.0.1"},
+            "local": {"lat": SITE_LAT, "lon": SITE_LON, "ip": "127.0.0.1"},
             "degraded": True,
             "reason": hybrid.get("reason"),
         }
@@ -486,7 +531,7 @@ async def get_geo_threats(username: str = Depends(authenticate)):
 
     # Detecter la passerelle locale
     local_ip = "127.0.0.1"
-    local_lat, local_lon = 48.8566, 2.3522  # Defaut: Paris
+    local_lat, local_lon = SITE_LAT, SITE_LON  # Defaut : Abidjan (SITE_LAT / SITE_LON)
     try:
         import socket
         hostname = socket.gethostname()
@@ -516,10 +561,21 @@ async def get_geo_threats(username: str = Depends(authenticate)):
         pass
 
     unique_ips = [inc["ip_address"] for inc in incidents if inc["ip_address"] not in seen_ips]
-    geo_results = geolocator.lookup_batch(
-        unique_ips,
-        allow_network=geo_service.get("effective_enabled", False),
-    )
+    demo_mode = bool(getattr(a, "demo_mode", False))
+    geo_results = {}
+    if demo_mode:
+        # Attaquants de demo (RFC 5737) : positions fictives, sans appel reseau
+        from capture.demo_replay import demo_geolocation
+        for ip in unique_ips:
+            loc = demo_geolocation(ip)
+            if loc:
+                geo_results[ip] = loc
+    remaining = [ip for ip in unique_ips if ip not in geo_results]
+    if remaining:
+        geo_results.update(geolocator.lookup_batch(
+            remaining,
+            allow_network=geo_service.get("effective_enabled", False),
+        ))
 
     for inc in incidents:
         ip = inc["ip_address"]
@@ -546,8 +602,9 @@ async def get_geo_threats(username: str = Depends(authenticate)):
     return {
         "threats": threats,
         "local": {"lat": local_lat, "lon": local_lon, "ip": local_ip},
-        "degraded": not geo_service.get("effective_enabled", False),
+        "degraded": not demo_mode and not geo_service.get("effective_enabled", False),
         "reason": geo_service.get("reason"),
+        "demo": demo_mode,
     }
 
 

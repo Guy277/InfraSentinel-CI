@@ -1388,3 +1388,24 @@ td.services {
         padding: 10px 14px;
     }
 }
+
+
+/* Onglet Indicateurs SOC */
+.soc-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 16px; }
+.soc-kpi { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 12px; padding: 16px; }
+.soc-kpi-value { font-size: 2rem; font-weight: 700; color: var(--accent-blue); }
+.soc-kpi-label { color: var(--text-secondary); font-size: 0.85rem; margin-top: 4px; }
+.soc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.soc-matrices { display: flex; gap: 16px; flex-wrap: wrap; }
+.soc-matrix h4 { margin: 0 0 6px; font-size: 0.9rem; color: var(--text-primary); }
+.soc-matrix table { border-collapse: collapse; font-size: 0.85rem; }
+.soc-matrix th, .soc-matrix td { border: 1px solid var(--border-color); padding: 6px 10px; text-align: center; }
+.soc-matrix th { color: var(--text-secondary); font-weight: 500; }
+.soc-matrix td.ok { color: var(--accent-green); font-weight: 600; }
+.soc-matrix td.ko { color: var(--accent-yellow); font-weight: 600; }
+.soc-scores { margin-top: 6px; font-size: 0.8rem; color: var(--text-secondary); }
+.soc-note { color: var(--text-secondary); font-size: 0.8rem; margin-top: 12px; }
+.mitre-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 600;
+    background: rgba(139, 92, 246, 0.15); color: var(--accent-purple); border: 1px solid rgba(139, 92, 246, 0.4); text-decoration: none; }
+@media (max-width: 900px) { .soc-kpis, .soc-grid { grid-template-columns: 1fr; } }
+#tab-soc { padding-bottom: 90px; } /* laisse la place au bouton du chatbot */

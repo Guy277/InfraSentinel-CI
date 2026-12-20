@@ -5,12 +5,12 @@ import asyncio
 from datetime import datetime
 from typing import Optional, Callable
 
-from config.settings import NETWORK_INTERFACE
-from capture.sniffer import NetworkSniffer
+from config.settings import NETWORK_INTERFACE, CAPTURE_MODE
 from capture.port_scanner import PortScanner
 from capture.log_collector import LogCollector
 from ai_engine.anomaly_detector import AnomalyDetector
-from ai_engine.risk_scorer import RiskScorer
+from ai_engine.risk_scorer import RiskScorer, classify_threat
+from ai_engine.mitre import mitre_for
 from ai_engine.signature_detector import get_signature_detector
 from ips.blocker import IPBlocker
 from ips.alert_manager import AlertManager
@@ -41,7 +41,14 @@ class SecurityAgent:
     def __init__(self):
         # Couche 1 - Capture
         # Laisse le sniffer auto-detecter l'interface si aucune valeur n'est fournie.
-        self.sniffer = NetworkSniffer(interface=NETWORK_INTERFACE or None)
+        self.demo_mode = CAPTURE_MODE == "demo"
+        if self.demo_mode:
+            # Rejeu de scenario : ni Npcap, ni droits admin, ni vrai pare-feu
+            from capture.demo_replay import DemoSniffer
+            self.sniffer = DemoSniffer()
+        else:
+            from capture.sniffer import NetworkSniffer
+            self.sniffer = NetworkSniffer(interface=NETWORK_INTERFACE or None)
         self.scanner = PortScanner()
         self.log_collector = LogCollector()
 
@@ -52,7 +59,7 @@ class SecurityAgent:
         self.signature_detector.load_from_directory(RULES_PATH)
 
         # Couche 3 - Reponse
-        self.blocker = IPBlocker()
+        self.blocker = IPBlocker(simulate=self.demo_mode)
         self.alert_manager = AlertManager()
         self.incident_logger = IncidentLogger()
         self.webhook_manager = get_webhook_manager()
@@ -332,8 +339,10 @@ class SecurityAgent:
         self.sniffer.start()
         self.sniffer.packet_callback = self._on_packet
         self.blocker.start()
-        self.scanner.start()
-        self.log_collector.start()
+        if not self.demo_mode:
+            # En demo, pas de scan nmap du reseau local ni de lecture des journaux systeme
+            self.scanner.start()
+            self.log_collector.start()
 
         # Demarrer la boucle d'analyse IA
         self._analysis_thread = threading.Thread(
@@ -418,6 +427,15 @@ class SecurityAgent:
 
         # Determiner le type de menace
         threat_type = self._classify_threat(stats, risk_details)
+        risk_details["threat_type"] = threat_type.value
+        mitre = mitre_for(threat_type.value)
+        if mitre:
+            risk_details["mitre"] = mitre
+
+        # MTTD : delai entre la premiere activite observee de l'IP et la detection
+        first_seen = stats.get("first_seen")
+        if first_seen:
+            risk_details["detection_delay_s"] = round(max(0.0, time.time() - first_seen), 2)
 
         # Creer l'evenement de securite
         event = SecurityEvent(
@@ -445,22 +463,7 @@ class SecurityAgent:
 
     def _classify_threat(self, stats: dict, risk: dict) -> ThreatType:
         """Classifie le type de menace base sur le comportement."""
-        syn_ratio = stats.get("syn_count", 0) / max(stats.get("packet_count", 1), 1)
-        unique_ports = stats.get("unique_ports", 0)
-        frequency = stats.get("frequency", 0)
-        total_bytes = stats.get("total_bytes", 0)
-
-        if syn_ratio > 0.8 and unique_ports > 50:
-            return ThreatType.PORT_SCAN
-        if frequency > 100 and syn_ratio > 0.7:
-            return ThreatType.DOS_ATTACK
-        if unique_ports < 5 and frequency > 10:
-            return ThreatType.BRUTE_FORCE
-        if total_bytes > 100000 and frequency < 20:
-            return ThreatType.DATA_EXFILTRATION
-        if risk.get("is_anomaly"):
-            return ThreatType.ANOMALY
-        return ThreatType.UNKNOWN
+        return ThreatType(classify_threat(stats, risk))
 
     def _make_decision(self, event: SecurityEvent, stats: dict) -> AgentDecision:
         """Le coeur de l'intelligence de l'agent.
@@ -528,6 +531,7 @@ class SecurityAgent:
 
         # 1. Bloquer si necessaire
         if decision.should_block:
+            t_response = time.perf_counter()
             recidive = self.blocker.is_blocked(ip)
             block_result = self.blocker.block_ip(
                 ip,
@@ -536,6 +540,8 @@ class SecurityAgent:
                 is_recidive=recidive,
             )
             if block_result.get("blocked"):
+                # MTTR (reponse automatique) : delai entre la decision et le blocage effectif
+                event.details["response_ms"] = round((time.perf_counter() - t_response) * 1000, 1)
                 self._stats["ips_blocked"] += 1
                 self.incident_logger.log_blocked_ip(
                     ip,
@@ -660,12 +666,45 @@ class SecurityAgent:
         stats["connections"] = self.alert_manager.ws_manager.connection_count
         stats["model_trained"] = self.detector.is_trained
         stats["version"] = self.VERSION
+        stats["demo_mode"] = self.demo_mode
         stats["whitelist_count"] = len(self.incident_logger.get_whitelist(active_only=True))
         stats["fp_stats"] = self.incident_logger.get_fp_stats()
         stats["chatbot_enabled"] = self.chatbot.is_enabled() if self.chatbot else False
         stats["chatbot_model"] = self.chatbot.model_name if self.chatbot and self.chatbot.is_enabled() else None
         stats["hybrid"] = self.hybrid_manager.get_status()
         return stats
+
+    def get_soc_metrics(self) -> dict:
+        """Indicateurs SOC calcules sur les decisions de ce lancement."""
+        significant = [
+            d for d in self._decisions
+            if d.event.action_taken in (ActionType.ALERTED, ActionType.BLOCKED)
+        ]
+        delays = [d.event.details.get("detection_delay_s") for d in significant]
+        delays = [x for x in delays if x is not None]
+        responses = [d.event.details.get("response_ms") for d in significant]
+        responses = [x for x in responses if x is not None]
+
+        techniques = {}
+        for d in significant:
+            mitre = d.event.details.get("mitre")
+            if not mitre:
+                continue
+            row = techniques.setdefault(mitre["id"], {**mitre, "count": 0, "blocked": 0})
+            row["count"] += 1
+            if d.event.action_taken == ActionType.BLOCKED:
+                row["blocked"] += 1
+
+        return {
+            "events": len(significant),
+            "mttd_s": round(sum(delays) / len(delays), 1) if delays else None,
+            "mttr_auto_ms": round(sum(responses) / len(responses), 1) if responses else None,
+            "blocked": len(responses),
+            "alerts_pending_human": sum(
+                1 for d in significant if d.event.action_taken == ActionType.ALERTED
+            ),
+            "mitre": sorted(techniques.values(), key=lambda r: -r["count"]),
+        }
 
     def get_hybrid_status(self) -> dict:
         return self.hybrid_manager.get_status()
@@ -829,7 +868,9 @@ class SecurityPolicy:
             RISK_LOW_MAX, RISK_MEDIUM_MAX,
         )
         self.auto_block_critical = AUTO_BLOCK_CRITICAL
-        self.auto_block_medium_threats = False
+        from config.settings import AUTO_BLOCK_MEDIUM
+        # Bloquer aussi les scans de ports / DoS de niveau "moyen"
+        self.auto_block_medium_threats = AUTO_BLOCK_MEDIUM
         self.alert_on_low = False
         self.base_block_duration = BLOCK_DURATION
         self.risk_low_max = RISK_LOW_MAX

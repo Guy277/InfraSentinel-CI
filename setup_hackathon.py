@@ -166,14 +166,19 @@ def create_env_file():
     """Cree le fichier .env pour hackathon."""
     env_path = os.path.join(SCRIPT_DIR, ".env")
     
-    env_content = """# Hackathon Configuration
+    import secrets
+    password = secrets.token_urlsafe(12)
+    env_content = f"""# Hackathon Configuration
 DB_TYPE=sqlite
 DB_SQLITE_PATH=data/ids.db
+DASHBOARD_HOST=127.0.0.1
 DASHBOARD_PORT=9090
 DASHBOARD_USER=admin
-DASHBOARD_PASSWORD=admin
+DASHBOARD_PASSWORD={password}
 LOG_LEVEL=INFO
 NETWORK_INTERFACE=
+# live = capture reelle, demo = rejeu d'un scenario d'attaques
+CAPTURE_MODE=live
 """
     
     if not os.path.exists(env_path):
@@ -262,7 +267,7 @@ def main():
         print("Ou double-cliquez sur run_hackathon.bat")
         print()
         print("Dashboard: http://localhost:9090")
-        print("Login: admin / admin")
+        print("Login: admin / mot de passe dans le fichier .env")
         print()
         print("NOTE: Vous devez installer Npcap depuis https://npcap.com/")
     else:
@@ -273,7 +278,7 @@ def main():
         print("  sudo ./hackathon.sh start")
         print()
         print("Dashboard: http://localhost:9090")
-        print("Login: admin / admin")
+        print("Login: admin / mot de passe dans le fichier .env")
     
     return 0
 

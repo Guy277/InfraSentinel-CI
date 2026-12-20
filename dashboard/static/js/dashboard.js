@@ -79,7 +79,9 @@ class Dashboard {
         const enabled = Boolean(data && data.enabled);
         const mode = data?.mode || 'disabled';
         if (enabled) {
-            if (mode === 'hybrid') {
+            if (data.local_llm && data.cloud_enabled) {
+                this.chatbotStatus.textContent = `IA locale (${data.model || 'Ollama'})`;
+            } else if (mode === 'hybrid') {
                 this.chatbotStatus.textContent = `Hybride (${data.model || 'cloud'})`;
             } else if (mode === 'cloud') {
                 this.chatbotStatus.textContent = `Cloud (${data.model || 'LLM'})`;
@@ -121,7 +123,7 @@ class Dashboard {
         try {
             // Add timeout to fetch
             const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 60000); // 60s timeout (moins de false timeout)
+            const timeoutId = setTimeout(() => controller.abort(), 120000); // 120 s : un LLM local sur CPU peut etre lent
 
             const resp = await fetch('/api/chatbot/chat', {
                 method: 'POST',
@@ -131,6 +133,11 @@ class Dashboard {
             });
             clearTimeout(timeoutId);
 
+            if (!resp.ok) {
+                this.removeTypingIndicator();
+                this.addChatMessage(`Erreur du serveur (HTTP ${resp.status}). Voir la console de l'application.`, 'error');
+                return;
+            }
             const data = await resp.json();
 
             this.removeTypingIndicator();
@@ -151,7 +158,8 @@ class Dashboard {
                 resendBtn.addEventListener('click', () => this.resendMessage(message));
                 timeoutDiv.appendChild(resendBtn);
             } else {
-                this.addChatMessage('Erreur de connexion', 'error');
+                console.error('Chatbot error:', e);
+                this.addChatMessage(`Erreur de connexion : ${e.message}`, 'error');
             }
         }
     }
@@ -312,6 +320,9 @@ class Dashboard {
                 }
                 if (target === 'whitelist') {
                     this.fetchWhitelist();
+                }
+                if (target === 'soc') {
+                    this.fetchSocMetrics();
                 }
             });
         });
@@ -729,8 +740,8 @@ class Dashboard {
             container.appendChild(notice);
 
             const globe = Globe()
-                .globeImageUrl('https://unpkg.com/three-globe/example/img/earth-blue-marble.jpg')
-                .backgroundImageUrl('https://unpkg.com/three-globe/example/img/night-sky.png')
+                .globeImageUrl('/static/img/earth-blue-marble.jpg')
+                .backgroundImageUrl('/static/img/night-sky.png')
                 .pointsData([])
             .pointAltitude(0.12)
             .pointRadius(d => {
@@ -880,10 +891,10 @@ class Dashboard {
         let threats, local;
         if (Array.isArray(resp)) {
             threats = resp;
-            local = { lat: 48.8566, lon: 2.3522, ip: '127.0.0.1' };
+            local = { lat: 5.36, lon: -4.0083, ip: '127.0.0.1' };
         } else {
             threats = resp.threats || [];
-            local = resp.local || { lat: 48.8566, lon: 2.3522, ip: '127.0.0.1' };
+            local = resp.local || { lat: 5.36, lon: -4.0083, ip: '127.0.0.1' };
         }
         this.setMapNotice(resp.degraded ? (resp.reason || 'Geolocalisation suspendue en mode hors connexion.') : '');
 
@@ -1100,7 +1111,86 @@ class Dashboard {
             this.fetchTraffic();
             this.fetchAlerts();
             this.fetchWhitelist();
+            if (document.getElementById('tab-soc')?.classList.contains('active')) {
+                this.fetchSocMetrics();
+            }
         }, 5000);
+    }
+
+    mitreBadge(m) {
+        if (!m) return '-';
+        return `<a href="${m.url}" target="_blank" rel="noopener" class="mitre-badge" title="${m.name} (${m.tactic})">${m.id}</a>`;
+    }
+
+    async fetchSocMetrics() {
+        const data = await this.apiFetch('/api/soc-metrics');
+        if (!data) return;
+        const live = data.live || {};
+        const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+        set('soc-mttd', live.mttd_s != null ? `${live.mttd_s} s` : '-');
+        set('soc-mttr', live.mttr_auto_ms != null ? `${live.mttr_auto_ms} ms` : '-');
+        set('soc-pending', live.alerts_pending_human != null ? live.alerts_pending_human : '-');
+
+        const body = document.getElementById('soc-mitre-body');
+        if (body) {
+            const rows = live.mitre || [];
+            body.innerHTML = rows.length ? rows.map(r => `
+                <tr><td>${this.mitreBadge(r)}</td><td>${r.name}</td>
+                <td>${r.tactic} <small>(${r.tactic_id})</small></td>
+                <td>${r.count}</td><td>${r.blocked}</td></tr>`).join('')
+                : '<tr><td colspan="5">En attente d\'événements...</td></tr>';
+        }
+
+        const ev = data.evaluation;
+        const box = document.getElementById('soc-matrices');
+        if (ev && box) {
+            const fmt = v => Number(v).toFixed(2).replace('.', ',');
+            const matrix = (title, m) => `
+                <div class="soc-matrix">
+                    <h4>${title}</h4>
+                    <table>
+                        <tr><th></th><th>Prédit attaque</th><th>Prédit normal</th></tr>
+                        <tr><th>Attaque réelle</th><td class="ok">VP ${m.vp}</td><td class="ko">FN ${m.fn}</td></tr>
+                        <tr><th>Normal réel</th><td class="ko">FP ${m.fp}</td><td class="ok">VN ${m.vn}</td></tr>
+                    </table>
+                    <div class="soc-scores">Précision ${fmt(m.precision)} · Rappel ${fmt(m.rappel)} · F1 ${fmt(m.f1)}</div>
+                </div>`;
+            box.innerHTML = matrix('Détection (alerte)', ev.detection) + matrix('Blocage automatique', ev.blocage);
+            set('soc-eval-date', `(évalué le ${ev.date})`);
+            set('soc-eval-note',
+                `Évalué sur ${ev.echantillons.attaques} attaques et ${ev.echantillons.normal} connexions normales générées. ` +
+                `Aucune connexion normale bloquée. Brute force et exfiltration : détectés et alertés, blocage laissé à la validation humaine.`);
+        }
+    }
+
+    async downloadFile(url, filename) {
+        try {
+            const resp = await fetch(url, { credentials: 'same-origin' });
+            if (!resp.ok) {
+                alert(`Export impossible (HTTP ${resp.status}).`);
+                return;
+            }
+            let blob;
+            if (url.includes('fmt=csv')) {
+                // L'API renvoie {"data": "<csv>"}
+                const data = await resp.json();
+                blob = new Blob([data.data || ''], { type: 'text/csv;charset=utf-8' });
+            } else if (url.includes('fmt=json')) {
+                blob = new Blob([JSON.stringify(await resp.json(), null, 2)], { type: 'application/json' });
+            } else {
+                blob = await resp.blob();
+            }
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = filename;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        } catch (e) {
+            console.error('Export error:', e);
+            alert('Export impossible : ' + e.message);
+        }
     }
 
     async apiFetch(url, options = {}) {
@@ -1120,6 +1210,17 @@ class Dashboard {
         const stats = await this.apiFetch('/api/stats');
         if (!stats) return;
         this.updateStatsFromWS(stats);
+        this.updateDemoBanner(stats);
+    }
+
+    updateDemoBanner(stats) {
+        // Badge discret : rappelle que les blocages sont simules
+        const badge = document.getElementById('demo-badge');
+        if (!badge) return;
+        badge.hidden = !stats.demo_mode;
+        if (stats.sniffer && stats.sniffer.demo_phase) {
+            badge.title = `Mode demonstration (phase : ${stats.sniffer.demo_phase}) : blocages simules, aucune regle de pare-feu`;
+        }
     }
 
     async fetchIncidents() {
@@ -1180,6 +1281,7 @@ class Dashboard {
                     <td class="ip">${inc.ip_address}</td>
                     <td>${(inc.risk_score || 0).toFixed(4)}</td>
                     <td><span class="risk-${inc.risk_level}">${inc.risk_level?.toUpperCase()}</span></td>
+                    <td>${this.mitreBadge(inc.details && inc.details.mitre)}</td>
                     <td>${inc.action_taken || '-'}</td>
                     <td>${this.formatDate(inc.timestamp)}</td>
                     <td>${statusBadge}</td>
@@ -1639,11 +1741,16 @@ class Dashboard {
             if (e.key === 'Enter') this.fetchIncidents();
         });
 
+        // Telechargement via fetch (memes identifiants que le dashboard) plutot
+        // qu'un nouvel onglet, qui pouvait etre refuse (401)
         document.getElementById('export-json-btn')?.addEventListener('click', () => {
-            window.open('/api/incidents/export?fmt=json', '_blank');
+            this.downloadFile('/api/incidents/export?fmt=json', 'incidents.json');
         });
         document.getElementById('export-csv-btn')?.addEventListener('click', () => {
-            window.open('/api/incidents/export?fmt=csv', '_blank');
+            this.downloadFile('/api/incidents/export?fmt=csv', 'incidents.csv');
+        });
+        document.getElementById('export-audit-btn')?.addEventListener('click', () => {
+            this.downloadFile('/api/rapport-audit?hours=24', 'rapport_audit_infrasentinel.md');
         });
 
         document.getElementById('log-filter-btn')?.addEventListener('click', () => {

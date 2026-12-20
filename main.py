@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from config.settings import (
     LOG_FILE, LOG_LEVEL, LOG_MAX_BYTES, LOG_BACKUP_COUNT,
     DASHBOARD_HOST, DASHBOARD_PORT,
+    DASHBOARD_USER, DASHBOARD_PASSWORD, DASHBOARD_PASSWORD_GENERATED,
 )
 from database.db import init_database
 from core.agent import SecurityAgent
@@ -100,7 +101,17 @@ def main():
     server = uvicorn.Server(config)
 
     logger.info(f"Dashboard: http://{DASHBOARD_HOST}:{DASHBOARD_PORT}")
-    logger.info("Credentials: admin / admin")
+    if DASHBOARD_PASSWORD_GENERATED:
+        # print() et non logger : le mot de passe ne doit pas finir dans les logs
+        print("=" * 60)
+        print("  Mot de passe absent ou trop faible dans .env :")
+        print("  un mot de passe temporaire a ete genere.")
+        print(f"  Utilisateur : {DASHBOARD_USER}")
+        print(f"  Mot de passe : {DASHBOARD_PASSWORD}")
+        print("  (Definissez DASHBOARD_PASSWORD dans .env pour le fixer.)")
+        print("=" * 60, flush=True)
+    else:
+        logger.info(f"Login: {DASHBOARD_USER} (mot de passe defini dans .env)")
 
     try:
         loop.run_until_complete(server.serve())
