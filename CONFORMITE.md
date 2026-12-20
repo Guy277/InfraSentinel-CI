@@ -49,6 +49,33 @@ Mesure faite avec `python tests/evaluer_detection.py` sur les jeux de données
 | Attaques bloquées automatiquement | 0 % | 45 % (94 % des scans, 100 % des DoS) |
 | Trafic normal bloqué (faux positifs) | 0 % | 0 % |
 
+### Matrice de confusion (après correction)
+
+Positif = attaque, négatif = trafic normal. 1 100 échantillons (100 attaques, 1 000 normaux).
+
+**Détection** (alerte = niveau moyen ou critique) :
+
+| | Prédit attaque | Prédit normal |
+|---|---|---|
+| **Attaque réelle** | VP = 100 | FN = 0 |
+| **Normal réel** | FP = 6 | VN = 994 |
+
+Précision 0,943 · Rappel 1,000 · F1 0,971 · Exactitude 0,995
+(avant correction : VP 83, FN 17, FP 0, VN 1 000 ; rappel 0,830, F1 0,907)
+
+**Blocage automatique** :
+
+| | Prédit attaque | Prédit normal |
+|---|---|---|
+| **Attaque réelle** | VP = 45 | FN = 55 |
+| **Normal réel** | FP = 0 | VN = 1 000 |
+
+Précision 1,000 · Rappel 0,450 · F1 0,621 (avant correction : aucun blocage, rappel 0)
+Par type : scans 16/17, DoS 29/29, brute force 0/26, exfiltration 0/28.
+
+Les 55 « faux négatifs » du blocage sont tous **détectés et alertés** : c'est un
+choix de politique (validation humaine), pas un raté de détection.
+
 Le brute force et l'exfiltration restent au niveau « moyen » : ils déclenchent
 une **alerte pour validation humaine**, pas un blocage automatique.
 

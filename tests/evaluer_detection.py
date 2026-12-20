@@ -90,6 +90,32 @@ def main():
     print(f"Attaques bloquees automatiquement     : {100 * sum(blocked[l] for l in attacks) / n_attacks:.0f}%")
     print(f"Trafic normal bloque (faux positifs)  : {100 * blocked['normal'] / totals['normal']:.1f}%")
 
+    print_confusion("DETECTION (alerte = niveau moyen ou critique)",
+                    {l: totals[l] - levels[l]["faible"] for l in totals}, totals)
+    print_confusion("BLOCAGE AUTOMATIQUE", dict(blocked), totals)
+
+
+def print_confusion(title, positives, totals):
+    """Matrice de confusion : positif = attaque, negatif = trafic normal."""
+    attacks = [l for l in totals if l != "normal"]
+    vp = sum(positives.get(l, 0) for l in attacks)
+    fn = sum(totals[l] for l in attacks) - vp
+    fp = positives.get("normal", 0)
+    vn = totals["normal"] - fp
+    precision = vp / (vp + fp) if vp + fp else 0.0
+    rappel = vp / (vp + fn) if vp + fn else 0.0
+    f1 = 2 * precision * rappel / (precision + rappel) if precision + rappel else 0.0
+    exactitude = (vp + vn) / (vp + vn + fp + fn)
+    print()
+    print(f"=== {title} ===")
+    print(f"                    predit attaque   predit normal")
+    print(f"  attaque reelle    VP = {vp:<12}  FN = {fn}")
+    print(f"  normal reel       FP = {fp:<12}  VN = {vn}")
+    print(f"  Precision {precision:.3f} | Rappel {rappel:.3f} | F1 {f1:.3f} | Exactitude {exactitude:.3f}")
+    print("  Rappel par type : " + ", ".join(
+        f"{l} {positives.get(l, 0)}/{totals[l]}" for l in ["port_scan", "dos_flood", "brute_force", "data_exfil"] if totals[l]
+    ))
+
 
 if __name__ == "__main__":
     main()
