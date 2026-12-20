@@ -49,6 +49,8 @@ echo.
 echo Dashboard : http://localhost:9090
 echo Le mot de passe s'affiche ci-dessous s'il n'est pas defini dans .env
 echo.
+REM Ouvre le navigateur des que le dashboard repond (60 s max)
+start "" /min powershell -NoProfile -WindowStyle Hidden -Command "for($i=0;$i -lt 60;$i++){try{Invoke-WebRequest http://127.0.0.1:9090/login -UseBasicParsing -TimeoutSec 2 | Out-Null; Start-Process http://localhost:9090; break}catch{Start-Sleep 1}}"
 venv\Scripts\python.exe -u main.py
 if errorlevel 1 echo.& echo L'application s'est arretee avec une erreur (voir ci-dessus). Le port 9090 est peut-etre deja utilise.
 pause
