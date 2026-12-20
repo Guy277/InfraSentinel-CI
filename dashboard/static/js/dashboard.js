@@ -79,7 +79,9 @@ class Dashboard {
         const enabled = Boolean(data && data.enabled);
         const mode = data?.mode || 'disabled';
         if (enabled) {
-            if (mode === 'hybrid') {
+            if (data.local_llm && data.cloud_enabled) {
+                this.chatbotStatus.textContent = `IA locale (${data.model || 'Ollama'})`;
+            } else if (mode === 'hybrid') {
                 this.chatbotStatus.textContent = `Hybride (${data.model || 'cloud'})`;
             } else if (mode === 'cloud') {
                 this.chatbotStatus.textContent = `Cloud (${data.model || 'LLM'})`;

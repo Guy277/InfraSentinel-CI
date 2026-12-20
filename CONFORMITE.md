@@ -24,7 +24,7 @@ preuve produit-il ? »*
 | **8.20** Sécurité des réseaux | Blocage des sources malveillantes sur le pare-feu (iptables / Windows Firewall) | Règles `IDS_BLOCK_*`, table des IP bloquées | Agit sur l'hôte, pas sur l'équipement périmétrique |
 | **8.5** Authentification sécurisée | Accès au dashboard protégé ; mot de passe trivial refusé et remplacé | Configuration `.env` | Authentification HTTP Basic, sans MFA |
 | **8.9** Gestion des configurations | Paramètres centralisés dans `.env`, valeurs par défaut durcies | `.env.example` commenté | Pas de contrôle de dérive de configuration |
-| **5.34** Vie privée et protection des données personnelles | Masquage des adresses IP avant envoi au chatbot cloud ; fonctionnement 100 % local possible | Option `CHATBOT_REDACT_IPS_FOR_CLOUD` | Durée de conservation des journaux à définir |
+| **5.34** Vie privée et protection des données personnelles | Chatbot IA exécuté en local (Ollama) par défaut : aucune donnée envoyée à un tiers. En mode cloud optionnel, masquage des IP avant envoi | `CHATBOT_PROVIDER=ollama`, option `CHATBOT_REDACT_IPS_FOR_CLOUD` | Durée de conservation des journaux à définir |
 
 ## 2. Cadre ivoirien
 

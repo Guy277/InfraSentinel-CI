@@ -93,7 +93,25 @@ Si `DASHBOARD_PASSWORD` est vide ou trivial (`admin`...), un mot de passe
 aléatoire est généré à chaque démarrage et affiché une seule fois dans la
 console (jamais dans les fichiers de log).
 
-Pour activer le cloud chatbot avec Gemini :
+### Chatbot IA local (Ollama, recommandé)
+
+Par défaut, le chatbot utilise un modèle de langage **exécuté sur la machine**
+via [Ollama](https://ollama.com) : les journaux de sécurité ne sont jamais
+envoyés à un service externe, et l'assistant fonctionne sans Internet.
+
+1. Installer Ollama depuis https://ollama.com/download (Windows, macOS, Linux)
+2. Télécharger le modèle (environ 2 Go, une seule fois) : `ollama pull qwen2.5:3b`
+3. Vérifier : `ollama run qwen2.5:3b "Bonjour"`
+4. Démarrer InfraSentinel CI : le badge du chatbot affiche « IA locale (qwen2.5:3b) »
+
+Si Ollama n'est pas lancé ou si le modèle est absent, le chatbot répond avec
+l'assistant intégré (réponses préparées à partir des statistiques de l'agent) :
+la démo ne plante pas. Il réessaie Ollama toutes les 30 secondes.
+Autre modèle léger possible : `llama3.2:3b` (`OLLAMA_MODEL=llama3.2:3b`).
+
+### Chatbot cloud (optionnel)
+
+Pour utiliser Gemini à la place :
 
 ```env
 CHATBOT_PROVIDER=gemini

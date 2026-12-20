@@ -174,7 +174,12 @@ async def chatbot_status(username: str = Depends(authenticate)):
             "cloud_available": chatbot_status.get("cloud_available", False),
             "cloud_enabled": chatbot_status.get("cloud_enabled", False),
             "cloud_configured": chatbot_status.get("cloud_configured", False),
-            "reason": chatbot_status.get("reason") or service.get("reason"),
+            "local_llm": chatbot_status.get("local_llm", False),
+            # Un LLM local actif ne depend pas d'Internet : pas de motif "hors connexion"
+            "reason": (
+                "" if chatbot_status.get("local_llm") and chatbot_status.get("cloud_enabled")
+                else chatbot_status.get("reason") or service.get("reason")
+            ),
             "hybrid_mode": hybrid.get("mode"),
         }
     return {

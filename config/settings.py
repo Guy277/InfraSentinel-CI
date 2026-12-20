@@ -131,10 +131,17 @@ RETRAIN_MIN_SAMPLES = int(os.getenv("RETRAIN_MIN_SAMPLES", 50))
 # SignatureDetector (Snort/Suricata rules)
 RULES_PATH = os.getenv("RULES_PATH", str(BASE_DIR / "rules"))
 
-# Chatbot IA hybride (local + cloud optionnel: Gemini/Groq)
+# Chatbot IA : ollama (LLM local, par defaut), gemini ou groq (cloud)
 CHATBOT_ENABLED = os.getenv("CHATBOT_ENABLED", "true").lower() == "true"
-CHATBOT_PROVIDER = os.getenv("CHATBOT_PROVIDER", "gemini").strip().lower()
-CHATBOT_MODEL = os.getenv("CHATBOT_MODEL", "gemini-2.0-flash")
+CHATBOT_PROVIDER = os.getenv("CHATBOT_PROVIDER", "ollama").strip().lower()
+# Ollama : le modele tourne sur la machine, les journaux ne la quittent jamais
+OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:3b").strip()
+OLLAMA_TIMEOUT = float(os.getenv("OLLAMA_TIMEOUT", 90))
+CHATBOT_MODEL = os.getenv(
+    "CHATBOT_MODEL",
+    OLLAMA_MODEL if CHATBOT_PROVIDER == "ollama" else "gemini-2.0-flash",
+)
 CHATBOT_LOCAL_ENABLED = os.getenv("CHATBOT_LOCAL_ENABLED", "true").lower() == "true"
 CHATBOT_CLOUD_ENABLED = os.getenv("CHATBOT_CLOUD_ENABLED", "true").lower() == "true"
 CHATBOT_REDACT_IPS_FOR_CLOUD = os.getenv("CHATBOT_REDACT_IPS_FOR_CLOUD", "true").lower() == "true"
