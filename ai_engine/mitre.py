@@ -21,7 +21,7 @@ MITRE_ATTACK = {
     # Un gros volume sortant ne dit pas par quel canal : on s'arrete a la
     # tactique plutot que d'affirmer une technique non verifiee.
     "data_exfiltration": {
-        "id": "TA0010", "name": "Exfiltration (technique a confirmer)",
+        "id": "TA0010", "name": "Exfiltration (technique à confirmer)",
         "tactic": "Exfiltration", "tactic_id": "TA0010",
     },
 }
