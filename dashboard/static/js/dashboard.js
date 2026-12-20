@@ -1138,27 +1138,28 @@ class Dashboard {
                 <tr><td>${this.mitreBadge(r)}</td><td>${r.name}</td>
                 <td>${r.tactic} <small>(${r.tactic_id})</small></td>
                 <td>${r.count}</td><td>${r.blocked}</td></tr>`).join('')
-                : '<tr><td colspan="5">En attente d\'evenements...</td></tr>';
+                : '<tr><td colspan="5">En attente d\'événements...</td></tr>';
         }
 
         const ev = data.evaluation;
         const box = document.getElementById('soc-matrices');
         if (ev && box) {
+            const fmt = v => Number(v).toFixed(2).replace('.', ',');
             const matrix = (title, m) => `
                 <div class="soc-matrix">
                     <h4>${title}</h4>
                     <table>
-                        <tr><th></th><th>Predit attaque</th><th>Predit normal</th></tr>
-                        <tr><th>Attaque reelle</th><td class="ok">VP ${m.vp}</td><td class="ko">FN ${m.fn}</td></tr>
-                        <tr><th>Normal reel</th><td class="ko">FP ${m.fp}</td><td class="ok">VN ${m.vn}</td></tr>
+                        <tr><th></th><th>Prédit attaque</th><th>Prédit normal</th></tr>
+                        <tr><th>Attaque réelle</th><td class="ok">VP ${m.vp}</td><td class="ko">FN ${m.fn}</td></tr>
+                        <tr><th>Normal réel</th><td class="ko">FP ${m.fp}</td><td class="ok">VN ${m.vn}</td></tr>
                     </table>
-                    <div class="soc-scores">Precision ${m.precision} · Rappel ${m.rappel} · F1 ${m.f1}</div>
+                    <div class="soc-scores">Précision ${fmt(m.precision)} · Rappel ${fmt(m.rappel)} · F1 ${fmt(m.f1)}</div>
                 </div>`;
-            box.innerHTML = matrix('Detection (alerte)', ev.detection) + matrix('Blocage automatique', ev.blocage);
-            set('soc-eval-date', `(evalue le ${ev.date})`);
+            box.innerHTML = matrix('Détection (alerte)', ev.detection) + matrix('Blocage automatique', ev.blocage);
+            set('soc-eval-date', `(évalué le ${ev.date})`);
             set('soc-eval-note',
-                `Evalue sur ${ev.echantillons.attaques} attaques et ${ev.echantillons.normal} connexions normales generees. ` +
-                `Aucune connexion normale bloquee. Brute force et exfiltration : detectes et alertes, blocage laisse a la validation humaine.`);
+                `Évalué sur ${ev.echantillons.attaques} attaques et ${ev.echantillons.normal} connexions normales générées. ` +
+                `Aucune connexion normale bloquée. Brute force et exfiltration : détectés et alertés, blocage laissé à la validation humaine.`);
         }
     }
 

@@ -1408,3 +1408,4 @@ td.services {
 .mitre-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 600;
     background: rgba(139, 92, 246, 0.15); color: var(--accent-purple); border: 1px solid rgba(139, 92, 246, 0.4); text-decoration: none; }
 @media (max-width: 900px) { .soc-kpis, .soc-grid { grid-template-columns: 1fr; } }
+#tab-soc { padding-bottom: 90px; } /* laisse la place au bouton du chatbot */
