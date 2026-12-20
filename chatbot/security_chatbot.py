@@ -74,7 +74,22 @@ class SecurityChatbot:
         self._gemini_models_cache: list[str] = []
         self._gemini_models_cache_ts: float = 0.0
 
-        self._system_prompt = self._build_system_prompt()
+        # Un petit modele sur CPU : consignes courtes = reponse plus rapide
+        self._system_prompt = (
+            self._build_local_system_prompt() if self.is_local_llm
+            else self._build_system_prompt()
+        )
+
+    @staticmethod
+    def _build_local_system_prompt() -> str:
+        return (
+            "Tu es l'assistant SOC d'InfraSentinel CI, un IDS/IPS. "
+            "Reponds en francais, en 3 phrases maximum, uniquement a partir du "
+            "contexte fourni (IP bloquees, attaques detectees, statistiques). "
+            "Si l'information n'est pas dans le contexte, dis 'Information insuffisante'. "
+            "N'invente jamais d'IP, de chiffre ni d'attaque. "
+            "Quand c'est utile, termine par une recommandation courte."
+        )
 
     def _build_system_prompt(self) -> str:
         return (
@@ -300,7 +315,7 @@ class SecurityChatbot:
         import threading
         threading.Thread(target=_run, daemon=True, name="llm-warmup").start()
 
-    def _call_local_llm(self, prompt: str, max_tokens: int = 300) -> str:
+    def _call_local_llm(self, prompt: str, max_tokens: int = 160) -> str:
         if self.cloud_provider == "ollama":
             return self._call_ollama(prompt, max_tokens)
         return self._call_llamacpp(prompt, max_tokens)
@@ -519,17 +534,41 @@ class SecurityChatbot:
                 f"- Faux positifs corriges: {stats.get('false_positives_corrected', 0)}\n"
             )
 
-            decisions = self.agent.get_recent_decisions(5)
-            if decisions:
-                context += "\n=== DERNIERES DECISIONS ===\n"
-                for d in decisions:
-                    ip = str(d.get("ip", "?"))
-                    if cloud_safe:
-                        ip = self._mask_ip(ip)
+            def _ip(value):
+                ip = str(value or "?")
+                return self._mask_ip(ip) if cloud_safe else ip
+
+            # IP bloquees : la question la plus frequente en demo
+            blocker = getattr(self.agent, "blocker", None)
+            blocked = []
+            if blocker is not None and hasattr(blocker, "get_blocked_ips"):
+                blocked = [b for b in blocker.get_blocked_ips() if b.get("is_active")]
+            context += f"\n=== IP BLOQUEES ACTUELLEMENT ({len(blocked)}) ===\n"
+            if blocked:
+                for b in blocked[-10:]:
+                    context += f"- {_ip(b.get('ip_address'))}: {b.get('reason') or 'motif inconnu'}\n"
+            else:
+                context += "- aucune\n"
+
+            # Alertes et blocages recents (les evenements "faible" sont ignores :
+            # ils noyaient les attaques dans les 5 dernieres decisions)
+            decisions = self.agent.get_recent_decisions(500)
+            significant = [d for d in decisions if d.get("action") in ("blocked", "alerted")]
+            if significant:
+                from collections import Counter
+                by_threat = Counter(d.get("threat", "?") for d in significant)
+                context += "\n=== ATTAQUES DETECTEES (alertes et blocages recents) ===\n"
+                for threat, n in by_threat.most_common():
+                    context += f"- {threat}: {n}\n"
+                context += "\n=== DERNIERS EVENEMENTS IMPORTANTS ===\n"
+                for d in significant[-8:]:
                     context += (
-                        f"- {ip}: {d.get('threat', '?')} "
-                        f"({d.get('level', '?')}) - {d.get('action', '?')}\n"
+                        f"- {_ip(d.get('ip'))}: {d.get('threat', '?')} "
+                        f"(risque {d.get('level', '?')}, score {d.get('score', 0):.2f}) - "
+                        f"{'BLOQUEE' if d.get('action') == 'blocked' else 'alerte'}\n"
                     )
+            else:
+                context += "\n=== ATTAQUES DETECTEES ===\n- aucune alerte ni blocage recent\n"
 
             if not cloud_safe:
                 whitelist = self.agent.get_whitelist()
