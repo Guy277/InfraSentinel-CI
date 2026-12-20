@@ -38,6 +38,31 @@ SCENARIO_LABELS = {
 }
 
 
+# Localisations fictives des attaquants de demonstration : les adresses
+# RFC 5737 ne sont pas geolocalisables. Clairement marquees "(demo)".
+DEMO_LOCATIONS = [
+    {"city": "Lagos", "country": "Nigeria (demo)", "country_code": "NG", "continent": "Afrique", "lat": 6.5244, "lon": 3.3792},
+    {"city": "Moscou", "country": "Russie (demo)", "country_code": "RU", "continent": "Europe", "lat": 55.7558, "lon": 37.6173},
+    {"city": "Sao Paulo", "country": "Bresil (demo)", "country_code": "BR", "continent": "Amerique du Sud", "lat": -23.5505, "lon": -46.6333},
+    {"city": "Pekin", "country": "Chine (demo)", "country_code": "CN", "continent": "Asie", "lat": 39.9042, "lon": 116.4074},
+    {"city": "Amsterdam", "country": "Pays-Bas (demo)", "country_code": "NL", "continent": "Europe", "lat": 52.3676, "lon": 4.9041},
+    {"city": "Accra", "country": "Ghana (demo)", "country_code": "GH", "continent": "Afrique", "lat": 5.6037, "lon": -0.1870},
+    {"city": "Ashburn", "country": "Etats-Unis (demo)", "country_code": "US", "continent": "Amerique du Nord", "lat": 39.0438, "lon": -77.4874},
+]
+DEMO_NETWORKS = ("198.51.100.", "203.0.113.")
+
+
+def demo_geolocation(ip: str):
+    """Position fictive (stable) pour une IP d'attaquant de demonstration."""
+    if not ip or not ip.startswith(DEMO_NETWORKS):
+        return None
+    try:
+        n = int(ip.rsplit(".", 1)[1])
+    except ValueError:
+        return None
+    return dict(DEMO_LOCATIONS[n % len(DEMO_LOCATIONS)])
+
+
 def _load(name):
     try:
         return json.loads((DATA_DIR / name).read_text(encoding="utf-8"))

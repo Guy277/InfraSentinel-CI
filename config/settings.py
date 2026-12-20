@@ -103,6 +103,10 @@ HYBRID_QUEUE_PATH = os.getenv(
     "HYBRID_QUEUE_PATH",
     str(BASE_DIR / "data" / "hybrid_queue.json"),
 )
+# Position du site protege sur la carte (defaut : Abidjan) si la passerelle
+# n'est pas geolocalisable (adresse privee, hors connexion, Windows)
+SITE_LAT = float(os.getenv("SITE_LAT", 5.3600))
+SITE_LON = float(os.getenv("SITE_LON", -4.0083))
 ALLOW_GEO_CACHE_OFFLINE = os.getenv("ALLOW_GEO_CACHE_OFFLINE", "true").lower() == "true"
 
 # Logging

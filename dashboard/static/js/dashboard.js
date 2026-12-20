@@ -882,10 +882,10 @@ class Dashboard {
         let threats, local;
         if (Array.isArray(resp)) {
             threats = resp;
-            local = { lat: 48.8566, lon: 2.3522, ip: '127.0.0.1' };
+            local = { lat: 5.36, lon: -4.0083, ip: '127.0.0.1' };
         } else {
             threats = resp.threats || [];
-            local = resp.local || { lat: 48.8566, lon: 2.3522, ip: '127.0.0.1' };
+            local = resp.local || { lat: 5.36, lon: -4.0083, ip: '127.0.0.1' };
         }
         this.setMapNotice(resp.degraded ? (resp.reason || 'Geolocalisation suspendue en mode hors connexion.') : '');
 

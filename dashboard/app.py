@@ -18,6 +18,7 @@ import secrets
 from config.settings import (
     DASHBOARD_HOST, DASHBOARD_PORT, SECRET_KEY,
     DASHBOARD_USER, DASHBOARD_PASSWORD,
+    SITE_LAT, SITE_LON,
 )
 from ips.alert_manager import _sanitize
 from ips.incident_logger import IncidentLogger
@@ -505,7 +506,7 @@ async def get_geo_threats(username: str = Depends(authenticate)):
     if not a:
         return {
             "threats": [],
-            "local": {"lat": 48.8566, "lon": 2.3522, "ip": "127.0.0.1"},
+            "local": {"lat": SITE_LAT, "lon": SITE_LON, "ip": "127.0.0.1"},
             "degraded": True,
             "reason": hybrid.get("reason"),
         }
@@ -516,7 +517,7 @@ async def get_geo_threats(username: str = Depends(authenticate)):
 
     # Detecter la passerelle locale
     local_ip = "127.0.0.1"
-    local_lat, local_lon = 48.8566, 2.3522  # Defaut: Paris
+    local_lat, local_lon = SITE_LAT, SITE_LON  # Defaut : Abidjan (SITE_LAT / SITE_LON)
     try:
         import socket
         hostname = socket.gethostname()
@@ -546,10 +547,21 @@ async def get_geo_threats(username: str = Depends(authenticate)):
         pass
 
     unique_ips = [inc["ip_address"] for inc in incidents if inc["ip_address"] not in seen_ips]
-    geo_results = geolocator.lookup_batch(
-        unique_ips,
-        allow_network=geo_service.get("effective_enabled", False),
-    )
+    demo_mode = bool(getattr(a, "demo_mode", False))
+    geo_results = {}
+    if demo_mode:
+        # Attaquants de demo (RFC 5737) : positions fictives, sans appel reseau
+        from capture.demo_replay import demo_geolocation
+        for ip in unique_ips:
+            loc = demo_geolocation(ip)
+            if loc:
+                geo_results[ip] = loc
+    remaining = [ip for ip in unique_ips if ip not in geo_results]
+    if remaining:
+        geo_results.update(geolocator.lookup_batch(
+            remaining,
+            allow_network=geo_service.get("effective_enabled", False),
+        ))
 
     for inc in incidents:
         ip = inc["ip_address"]
@@ -576,8 +588,9 @@ async def get_geo_threats(username: str = Depends(authenticate)):
     return {
         "threats": threats,
         "local": {"lat": local_lat, "lon": local_lon, "ip": local_ip},
-        "degraded": not geo_service.get("effective_enabled", False),
+        "degraded": not demo_mode and not geo_service.get("effective_enabled", False),
         "reason": geo_service.get("reason"),
+        "demo": demo_mode,
     }
 
 
