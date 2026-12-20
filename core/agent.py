@@ -10,6 +10,7 @@ from capture.port_scanner import PortScanner
 from capture.log_collector import LogCollector
 from ai_engine.anomaly_detector import AnomalyDetector
 from ai_engine.risk_scorer import RiskScorer, classify_threat
+from ai_engine.mitre import mitre_for
 from ai_engine.signature_detector import get_signature_detector
 from ips.blocker import IPBlocker
 from ips.alert_manager import AlertManager
@@ -427,6 +428,14 @@ class SecurityAgent:
         # Determiner le type de menace
         threat_type = self._classify_threat(stats, risk_details)
         risk_details["threat_type"] = threat_type.value
+        mitre = mitre_for(threat_type.value)
+        if mitre:
+            risk_details["mitre"] = mitre
+
+        # MTTD : delai entre la premiere activite observee de l'IP et la detection
+        first_seen = stats.get("first_seen")
+        if first_seen:
+            risk_details["detection_delay_s"] = round(max(0.0, time.time() - first_seen), 2)
 
         # Creer l'evenement de securite
         event = SecurityEvent(
@@ -522,6 +531,7 @@ class SecurityAgent:
 
         # 1. Bloquer si necessaire
         if decision.should_block:
+            t_response = time.perf_counter()
             recidive = self.blocker.is_blocked(ip)
             block_result = self.blocker.block_ip(
                 ip,
@@ -530,6 +540,8 @@ class SecurityAgent:
                 is_recidive=recidive,
             )
             if block_result.get("blocked"):
+                # MTTR (reponse automatique) : delai entre la decision et le blocage effectif
+                event.details["response_ms"] = round((time.perf_counter() - t_response) * 1000, 1)
                 self._stats["ips_blocked"] += 1
                 self.incident_logger.log_blocked_ip(
                     ip,
@@ -661,6 +673,38 @@ class SecurityAgent:
         stats["chatbot_model"] = self.chatbot.model_name if self.chatbot and self.chatbot.is_enabled() else None
         stats["hybrid"] = self.hybrid_manager.get_status()
         return stats
+
+    def get_soc_metrics(self) -> dict:
+        """Indicateurs SOC calcules sur les decisions de ce lancement."""
+        significant = [
+            d for d in self._decisions
+            if d.event.action_taken in (ActionType.ALERTED, ActionType.BLOCKED)
+        ]
+        delays = [d.event.details.get("detection_delay_s") for d in significant]
+        delays = [x for x in delays if x is not None]
+        responses = [d.event.details.get("response_ms") for d in significant]
+        responses = [x for x in responses if x is not None]
+
+        techniques = {}
+        for d in significant:
+            mitre = d.event.details.get("mitre")
+            if not mitre:
+                continue
+            row = techniques.setdefault(mitre["id"], {**mitre, "count": 0, "blocked": 0})
+            row["count"] += 1
+            if d.event.action_taken == ActionType.BLOCKED:
+                row["blocked"] += 1
+
+        return {
+            "events": len(significant),
+            "mttd_s": round(sum(delays) / len(delays), 1) if delays else None,
+            "mttr_auto_ms": round(sum(responses) / len(responses), 1) if responses else None,
+            "blocked": len(responses),
+            "alerts_pending_human": sum(
+                1 for d in significant if d.event.action_taken == ActionType.ALERTED
+            ),
+            "mitre": sorted(techniques.values(), key=lambda r: -r["count"]),
+        }
 
     def get_hybrid_status(self) -> dict:
         return self.hybrid_manager.get_status()

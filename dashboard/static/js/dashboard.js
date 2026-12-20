@@ -321,6 +321,9 @@ class Dashboard {
                 if (target === 'whitelist') {
                     this.fetchWhitelist();
                 }
+                if (target === 'soc') {
+                    this.fetchSocMetrics();
+                }
             });
         });
     }
@@ -1108,7 +1111,55 @@ class Dashboard {
             this.fetchTraffic();
             this.fetchAlerts();
             this.fetchWhitelist();
+            if (document.getElementById('tab-soc')?.classList.contains('active')) {
+                this.fetchSocMetrics();
+            }
         }, 5000);
+    }
+
+    mitreBadge(m) {
+        if (!m) return '-';
+        return `<a href="${m.url}" target="_blank" rel="noopener" class="mitre-badge" title="${m.name} (${m.tactic})">${m.id}</a>`;
+    }
+
+    async fetchSocMetrics() {
+        const data = await this.apiFetch('/api/soc-metrics');
+        if (!data) return;
+        const live = data.live || {};
+        const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+        set('soc-mttd', live.mttd_s != null ? `${live.mttd_s} s` : '-');
+        set('soc-mttr', live.mttr_auto_ms != null ? `${live.mttr_auto_ms} ms` : '-');
+        set('soc-pending', live.alerts_pending_human != null ? live.alerts_pending_human : '-');
+
+        const body = document.getElementById('soc-mitre-body');
+        if (body) {
+            const rows = live.mitre || [];
+            body.innerHTML = rows.length ? rows.map(r => `
+                <tr><td>${this.mitreBadge(r)}</td><td>${r.name}</td>
+                <td>${r.tactic} <small>(${r.tactic_id})</small></td>
+                <td>${r.count}</td><td>${r.blocked}</td></tr>`).join('')
+                : '<tr><td colspan="5">En attente d\'evenements...</td></tr>';
+        }
+
+        const ev = data.evaluation;
+        const box = document.getElementById('soc-matrices');
+        if (ev && box) {
+            const matrix = (title, m) => `
+                <div class="soc-matrix">
+                    <h4>${title}</h4>
+                    <table>
+                        <tr><th></th><th>Predit attaque</th><th>Predit normal</th></tr>
+                        <tr><th>Attaque reelle</th><td class="ok">VP ${m.vp}</td><td class="ko">FN ${m.fn}</td></tr>
+                        <tr><th>Normal reel</th><td class="ko">FP ${m.fp}</td><td class="ok">VN ${m.vn}</td></tr>
+                    </table>
+                    <div class="soc-scores">Precision ${m.precision} · Rappel ${m.rappel} · F1 ${m.f1}</div>
+                </div>`;
+            box.innerHTML = matrix('Detection (alerte)', ev.detection) + matrix('Blocage automatique', ev.blocage);
+            set('soc-eval-date', `(evalue le ${ev.date})`);
+            set('soc-eval-note',
+                `Evalue sur ${ev.echantillons.attaques} attaques et ${ev.echantillons.normal} connexions normales generees. ` +
+                `Aucune connexion normale bloquee. Brute force et exfiltration : detectes et alertes, blocage laisse a la validation humaine.`);
+        }
     }
 
     async downloadFile(url, filename) {
@@ -1229,6 +1280,7 @@ class Dashboard {
                     <td class="ip">${inc.ip_address}</td>
                     <td>${(inc.risk_score || 0).toFixed(4)}</td>
                     <td><span class="risk-${inc.risk_level}">${inc.risk_level?.toUpperCase()}</span></td>
+                    <td>${this.mitreBadge(inc.details && inc.details.mitre)}</td>
                     <td>${inc.action_taken || '-'}</td>
                     <td>${this.formatDate(inc.timestamp)}</td>
                     <td>${statusBadge}</td>

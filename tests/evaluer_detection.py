@@ -1,6 +1,7 @@
 """Evalue la detection d'InfraSentinel CI sur les jeux de donnees etiquetes.
 
-Usage :  python tests/evaluer_detection.py
+Usage :  python tests/evaluer_detection.py [--json]
+         (--json ecrit aussi docs/evaluation_detection.json pour le dashboard)
 
 Le script entraine le modele (donnees synthetiques, comme au demarrage de
 l'agent), puis passe chaque echantillon de tests/data_normal_traffic.json et
@@ -71,6 +72,21 @@ def evaluate():
 
 def main():
     levels, blocked, totals = evaluate()
+    if "--json" in sys.argv:
+        # Resultat lu par le dashboard (onglet Indicateurs SOC)
+        from datetime import date
+        detected = {l: totals[l] - levels[l]["faible"] for l in totals}
+        out = {
+            "date": date.today().isoformat(),
+            "echantillons": {"normal": totals["normal"], "attaques": sum(totals.values()) - totals["normal"]},
+            "detection": confusion(detected, totals),
+            "blocage": confusion(dict(blocked), totals),
+            "source": "tests/evaluer_detection.py (donnees generees : tests/data_*.json)",
+        }
+        path = ROOT / "docs" / "evaluation_detection.json"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8")
+        print(f"Ecrit : {path}")
     print(f"{'Trafic':<12}{'N':>6}{'faible':>9}{'moyen':>9}{'critique':>10}{'bloque':>9}")
     for label in ["normal", "port_scan", "dos_flood", "brute_force", "data_exfil"]:
         n = totals[label]
@@ -95,8 +111,25 @@ def main():
     print_confusion("BLOCAGE AUTOMATIQUE", dict(blocked), totals)
 
 
-def print_confusion(title, positives, totals):
+def confusion(positives, totals) -> dict:
     """Matrice de confusion : positif = attaque, negatif = trafic normal."""
+    attacks = [l for l in totals if l != "normal"]
+    vp = sum(positives.get(l, 0) for l in attacks)
+    fn = sum(totals[l] for l in attacks) - vp
+    fp = positives.get("normal", 0)
+    vn = totals["normal"] - fp
+    precision = vp / (vp + fp) if vp + fp else 0.0
+    rappel = vp / (vp + fn) if vp + fn else 0.0
+    f1 = 2 * precision * rappel / (precision + rappel) if precision + rappel else 0.0
+    return {
+        "vp": vp, "fn": fn, "fp": fp, "vn": vn,
+        "precision": round(precision, 3), "rappel": round(rappel, 3), "f1": round(f1, 3),
+        "exactitude": round((vp + vn) / (vp + vn + fp + fn), 3),
+        "par_type": {l: [positives.get(l, 0), totals[l]] for l in attacks},
+    }
+
+
+def print_confusion(title, positives, totals):
     attacks = [l for l in totals if l != "normal"]
     vp = sum(positives.get(l, 0) for l in attacks)
     fn = sum(totals[l] for l in attacks) - vp

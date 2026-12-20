@@ -241,6 +241,20 @@ async def export_incidents(
 
 # ─── API: Blocked IPs ─────────────────────────────────────────────
 
+@app.get("/api/soc-metrics")
+async def soc_metrics(username: str = Depends(authenticate)):
+    """Indicateurs SOC (MTTD, MTTR, ATT&CK) + performance mesuree du modele."""
+    a = _get_agent()
+    live = a.get_soc_metrics() if a and hasattr(a, "get_soc_metrics") else {}
+    evaluation = None
+    eval_path = Path(__file__).resolve().parent.parent / "docs" / "evaluation_detection.json"
+    try:
+        evaluation = json.loads(eval_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    return {"live": live, "evaluation": evaluation}
+
+
 @app.get("/api/rapport-audit")
 async def audit_report(
     hours: int = Query(24, ge=1, le=24 * 365),

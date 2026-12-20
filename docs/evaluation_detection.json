@@ -1,0 +1,64 @@
+{
+  "date": "2026-12-20",
+  "echantillons": {
+    "normal": 1000,
+    "attaques": 100
+  },
+  "detection": {
+    "vp": 100,
+    "fn": 0,
+    "fp": 6,
+    "vn": 994,
+    "precision": 0.943,
+    "rappel": 1.0,
+    "f1": 0.971,
+    "exactitude": 0.995,
+    "par_type": {
+      "brute_force": [
+        26,
+        26
+      ],
+      "data_exfil": [
+        28,
+        28
+      ],
+      "port_scan": [
+        17,
+        17
+      ],
+      "dos_flood": [
+        29,
+        29
+      ]
+    }
+  },
+  "blocage": {
+    "vp": 45,
+    "fn": 55,
+    "fp": 0,
+    "vn": 1000,
+    "precision": 1.0,
+    "rappel": 0.45,
+    "f1": 0.621,
+    "exactitude": 0.95,
+    "par_type": {
+      "brute_force": [
+        0,
+        26
+      ],
+      "data_exfil": [
+        0,
+        28
+      ],
+      "port_scan": [
+        16,
+        17
+      ],
+      "dos_flood": [
+        29,
+        29
+      ]
+    }
+  },
+  "source": "tests/evaluer_detection.py (donnees generees : tests/data_*.json)"
+}

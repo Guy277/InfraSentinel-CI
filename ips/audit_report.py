@@ -21,7 +21,9 @@ ACTIONS = {"blocked": "bloque", "alerted": "alerte", "monitored": "surveille"}
 def _threat(incident: dict) -> str:
     details = incident.get("details") or {}
     if isinstance(details, dict):
-        return details.get("threat_type") or "non classe"
+        threat = details.get("threat_type") or "non classe"
+        mitre = details.get("mitre")
+        return f"{threat} (ATT&CK {mitre['id']})" if mitre else threat
     return "non classe"
 
 

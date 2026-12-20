@@ -92,6 +92,7 @@
             <button class="tab" data-tab="whitelist">Liste blanche</button>
             <button class="tab" data-tab="traffic">Trafic</button>
             <button class="tab" data-tab="map">Carte des menaces</button>
+            <button class="tab" data-tab="soc">Indicateurs SOC</button>
             <button class="tab" data-tab="logs">Logs</button>
         </div>
 
@@ -141,6 +142,7 @@
                         <th>IP</th>
                         <th>Score</th>
                         <th>Niveau</th>
+                        <th title="Technique MITRE ATT&CK">ATT&amp;CK</th>
                         <th>Action</th>
                         <th>Date</th>
                         <th>Statut</th>
@@ -235,6 +237,32 @@
         <div class="tab-content" id="tab-map">
             <h3>Carte des menaces geolocalisees</h3>
             <div id="threat-map"></div>
+        </div>
+
+        <div class="tab-content" id="tab-soc">
+            <div class="soc-kpis">
+                <div class="soc-kpi"><div class="soc-kpi-value" id="soc-mttd">-</div>
+                    <div class="soc-kpi-label">MTTD moyen<br><small>temps pour detecter (1re activite -> detection)</small></div></div>
+                <div class="soc-kpi"><div class="soc-kpi-value" id="soc-mttr">-</div>
+                    <div class="soc-kpi-label">MTTR automatique<br><small>temps de reponse (detection -> blocage)</small></div></div>
+                <div class="soc-kpi"><div class="soc-kpi-value" id="soc-pending">-</div>
+                    <div class="soc-kpi-label">Alertes a valider<br><small>brute force, exfiltration : decision humaine</small></div></div>
+            </div>
+            <div class="soc-grid">
+                <div class="chart-card">
+                    <h3>Tactiques et techniques MITRE ATT&amp;CK observees</h3>
+                    <table class="data-table">
+                        <thead><tr><th>ID</th><th>Technique</th><th>Tactique</th><th>Evenements</th><th>Bloques</th></tr></thead>
+                        <tbody id="soc-mitre-body"><tr><td colspan="5">En attente d'evenements...</td></tr></tbody>
+                    </table>
+                </div>
+                <div class="chart-card">
+                    <h3>Performance du modele <small id="soc-eval-date"></small></h3>
+                    <div class="soc-matrices" id="soc-matrices">Evaluation non disponible (lancer : python tests/evaluer_detection.py --json)</div>
+                    <p class="soc-note" id="soc-eval-note"></p>
+                </div>
+            </div>
+            <p class="soc-note">References : ISO/IEC 27001:2022 (9.1 mesure, annexe A 5.25-5.26 et 8.16), ISO/IEC 27035 et NIST SP 800-61 (gestion des incidents), MITRE ATT&amp;CK Enterprise.</p>
         </div>
 
         <div class="tab-content" id="tab-logs">
