@@ -7,6 +7,9 @@ REM Chatbot : demarre aussi le LLM local (llama-server de llama.cpp + modele GGU
 REM s'il est trouve dans LLM_DIR. Par defaut : celui du projet SIRA.
 REM Sans LLM, le chatbot repond avec son assistant integre.
 
+REM Toujours travailler depuis le dossier du script (raccourci, autre dossier...)
+cd /d "%~dp0"
+
 if not exist "venv\Scripts\python.exe" (
     echo Environnement virtuel non trouve. Lancez d'abord : python setup_hackathon.py
     pause
