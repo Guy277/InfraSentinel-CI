@@ -84,7 +84,7 @@ class SecurityChatbot:
     def _build_local_system_prompt() -> str:
         return (
             "Tu es l'assistant SOC d'InfraSentinel CI, un IDS/IPS. "
-            "Reponds en francais, en 3 phrases maximum, uniquement a partir du "
+            "Reponds en francais, en 2 phrases courtes maximum, uniquement a partir du "
             "contexte fourni (IP bloquees, attaques detectees, statistiques). "
             "Si l'information n'est pas dans le contexte, dis 'Information insuffisante'. "
             "N'invente jamais d'IP, de chiffre ni d'attaque. "
@@ -315,7 +315,7 @@ class SecurityChatbot:
         import threading
         threading.Thread(target=_run, daemon=True, name="llm-warmup").start()
 
-    def _call_local_llm(self, prompt: str, max_tokens: int = 160) -> str:
+    def _call_local_llm(self, prompt: str, max_tokens: int = 120) -> str:
         if self.cloud_provider == "ollama":
             return self._call_ollama(prompt, max_tokens)
         return self._call_llamacpp(prompt, max_tokens)

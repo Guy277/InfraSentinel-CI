@@ -145,7 +145,8 @@ CHATBOT_PROVIDER = os.getenv("CHATBOT_PROVIDER", "llamacpp").strip().lower()
 LOCAL_LLM_PROVIDERS = ("llamacpp", "ollama")
 # llama-server (ex. Ministral 3 3B en GGUF) ; 8300 = port utilise par SIRA
 LLAMACPP_URL = os.getenv("LLAMACPP_URL", "http://127.0.0.1:8300").rstrip("/")
-LLAMACPP_TIMEOUT = float(os.getenv("LLAMACPP_TIMEOUT", 90))
+# < 120 s, le delai du navigateur : le repli local s'affiche avant l'abandon
+LLAMACPP_TIMEOUT = float(os.getenv("LLAMACPP_TIMEOUT", 110))
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:3b").strip()
 OLLAMA_TIMEOUT = float(os.getenv("OLLAMA_TIMEOUT", 90))

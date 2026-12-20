@@ -35,7 +35,7 @@ if not errorlevel 1 (
 )
 if exist "%LLM_DIR%\llama.cpp\llama-server.exe" if exist "%LLM_DIR%\%LLM_MODEL%" (
     echo Demarrage du LLM local : %LLM_MODEL%
-    start "LLM local (llama-server)" /min "%LLM_DIR%\llama.cpp\llama-server.exe" -m "%LLM_DIR%\%LLM_MODEL%" --host 127.0.0.1 --port 8300 --ctx-size 4096 --jinja
+    start "LLM local - llama-server" /min "%LLM_DIR%\llama.cpp\llama-server.exe" -m "%LLM_DIR%\%LLM_MODEL%" --host 127.0.0.1 --port 8300 --ctx-size 4096 --jinja
     goto start_app
 )
 echo LLM local introuvable dans "%LLM_DIR%" : le chatbot utilisera l'assistant integre.
@@ -45,5 +45,6 @@ echo.
 echo Dashboard : http://localhost:9090
 echo Le mot de passe s'affiche ci-dessous s'il n'est pas defini dans .env
 echo.
-venv\Scripts\python.exe main.py
+venv\Scripts\python.exe -u main.py
+if errorlevel 1 echo.& echo L'application s'est arretee avec une erreur (voir ci-dessus). Le port 9090 est peut-etre deja utilise.
 pause
